@@ -24,7 +24,17 @@ object DapResolver {
 
     fun labelOf(c: DapMatch.Candidate): String {
         val len = if (c.durationSec > 0) " · %d:%02d".format(c.durationSec / 60, c.durationSec % 60) else ""
-        return "${c.title} · ${c.artist}$len"
+        return when (DapSource.kindOf(c.videoId)) {
+            DapSource.Kind.NICONICO -> "${c.title}$len · niconico"
+            DapSource.Kind.SOUNDCLOUD -> "${c.title} · ${c.artist}$len · SoundCloud"
+            else -> "${c.title} · ${c.artist}$len"
+        }
+    }
+
+    /** Remembers how to show and open a chosen result. */
+    fun remember(context: Context, c: DapMatch.Candidate) {
+        DapPrefs.setLabel(context, c.videoId, labelOf(c))
+        if (c.page != null) DapPrefs.setPage(context, c.videoId, c.page)
     }
 
     fun keyOf(entry: PlaylistEntry): String = TrackMatcher.key(entry.title, entry.artist)
@@ -39,9 +49,25 @@ object DapResolver {
 
         val wanted = DapMatch.Wanted(entry.title, entry.artist, DapMatch.toSeconds(entry.durationMs))
         val candidates = YtSearch.candidates(entry.title, entry.artist)
-            ?: return Resolution(null, "YouTube could not be reached")
-        val choice = DapMatch.choose(wanted, candidates)
-        val pick = choice.candidate ?: return Resolution(null, "no safe match: ${choice.reason}")
+        val choice = if (candidates != null) DapMatch.choose(wanted, candidates) else null
+        if (choice?.candidate == null) {
+            // Optional second sources, only when YouTube has nothing safe. Never counted as sure.
+            val extra = ExtraSearch.candidates(context, entry.title, entry.artist)
+            val other = if (extra.isNotEmpty()) DapMatch.choose(wanted, extra) else null
+            val found = other?.candidate
+            if (found != null) {
+                DapPrefs.setResolved(context, key, found.videoId)
+                DapPrefs.setSure(context, key, false)
+                remember(context, found)
+                return Resolution(
+                    found.videoId, "found on ${DapSource.kindOf(found.videoId)?.label}",
+                    lengthUnchecked = other.verdict?.durationVerified != true, label = labelOf(found),
+                    review = other.verdict?.review == true, sure = false,
+                )
+            }
+            if (candidates == null) return Resolution(null, "YouTube could not be reached")
+        }
+        val pick = choice!!.candidate ?: return Resolution(null, "no safe match: ${choice.reason}")
         DapPrefs.setResolved(context, key, pick.videoId)
         val label = labelOf(pick)
         DapPrefs.setLabel(context, pick.videoId, label)

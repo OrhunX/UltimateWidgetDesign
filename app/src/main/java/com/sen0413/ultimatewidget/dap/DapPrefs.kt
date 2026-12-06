@@ -25,6 +25,9 @@ object DapPrefs {
     private const val KEY_WIFI_ONLY = "wifi_only"
     private const val KEY_OVERRIDES = "overrides"
     private const val KEY_LABELS = "labels"
+    private const val KEY_NICO = "src_niconico"
+    private const val KEY_SC = "src_soundcloud"
+    private const val KEY_PAGES = "pages"
     private const val KEY_SURE = "sure"
     private const val KEY_RESOLVED = "resolved"
     private const val KEY_ALIAS = "dap_wifi_key"
@@ -91,6 +94,20 @@ object DapPrefs {
     fun setNormalize(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_NORMALIZE, on).apply()
     }
+
+    /** Optional second sources when YouTube has no safe match (both off by default). */
+    fun niconico(context: Context): Boolean = prefs(context).getBoolean(KEY_NICO, false)
+
+    fun setNiconico(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_NICO, on).apply()
+
+    fun soundcloud(context: Context): Boolean = prefs(context).getBoolean(KEY_SC, false)
+
+    fun setSoundcloud(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_SC, on).apply()
+
+    /** Page link of a chosen result from a source whose id alone cannot be opened well. */
+    fun page(context: Context, id: String): String? = map(context, KEY_PAGES)[id]
+
+    fun setPage(context: Context, id: String, url: String?) = edit(context, KEY_PAGES, id, url)
 
     fun wifiOnly(context: Context): Boolean = prefs(context).getBoolean(KEY_WIFI_ONLY, false)
 

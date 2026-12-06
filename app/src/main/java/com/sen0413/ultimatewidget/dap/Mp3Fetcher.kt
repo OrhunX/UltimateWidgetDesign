@@ -62,11 +62,14 @@ object Mp3Fetcher {
         ensureReady(context)?.let { return@withContext "downloader is not ready: $it" }
         val final = fileFor(context, videoId)
         val work = File(libraryDir(context), "tmp").also { it.mkdirs() }
-        val attempts = listOf(emptyList<String>(), listOf("--extractor-args", "youtube:player_client=android_vr"))
+        val youtube = DapSource.kindOf(videoId) == DapSource.Kind.YOUTUBE
+        val attempts = if (youtube) listOf(emptyList<String>(), listOf("--extractor-args", "youtube:player_client=android_vr"))
+        else listOf(emptyList(), emptyList())
+        val source = DapPrefs.page(context, videoId) ?: DapSource.downloadUrl(videoId)
         var last = "unknown error"
         for (extra in attempts) {
             clean(work, videoId)
-            val request = com.yausername.youtubedl_android.YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId")
+            val request = com.yausername.youtubedl_android.YoutubeDLRequest(source)
             request.addOption("-x")
             request.addOption("--audio-format", "mp3")
             request.addOption("--audio-quality", "2")

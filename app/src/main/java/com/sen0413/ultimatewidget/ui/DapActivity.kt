@@ -24,6 +24,8 @@ import com.sen0413.ultimatewidget.dap.DapHub
 import com.sen0413.ultimatewidget.dap.DapMatch
 import com.sen0413.ultimatewidget.dap.DapPrefs
 import com.sen0413.ultimatewidget.dap.DapResolver
+import com.sen0413.ultimatewidget.dap.DapSource
+import com.sen0413.ultimatewidget.dap.ExtraSearch
 import com.sen0413.ultimatewidget.dap.YtSearch
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.hub.HubController
@@ -132,6 +134,8 @@ class DapActivity : Activity() {
                 add(label(getString(R.string.dap_options_title), TextRole.HEADING))
                 add(optionRow(getString(R.string.dap_update_first), refreshFirst) { refreshFirst = it }, top = dp(8))
                 add(optionRow(getString(R.string.dap_normalize), DapPrefs.normalize(this@DapActivity)) { DapPrefs.setNormalize(this@DapActivity, it) }, top = dp(8))
+                add(optionRow(getString(R.string.dap_src_niconico), DapPrefs.niconico(this@DapActivity)) { DapPrefs.setNiconico(this@DapActivity, it) }, top = dp(8))
+                add(optionRow(getString(R.string.dap_src_soundcloud), DapPrefs.soundcloud(this@DapActivity)) { DapPrefs.setSoundcloud(this@DapActivity, it) }, top = dp(8))
                 add(optionRow(getString(R.string.dap_wifi_only), DapPrefs.wifiOnly(this@DapActivity)) { DapPrefs.setWifiOnly(this@DapActivity, it) }, top = dp(8))
                 add(pill(getString(R.string.dap_update_downloader), filled = false) {
                     HubController.scope.launch { DapHub.updateDownloader(this@DapActivity) }
@@ -332,7 +336,7 @@ class DapActivity : Activity() {
                 }
                 if (s.videoId.isNotEmpty() && s.phase != DapHub.Phase.FAILED) {
                     add(label(getString(R.string.dap_match_line, s.match), TextRole.CAPTION, Ink.MIST), top = dp(2))
-                    add(label("youtu.be/${s.videoId}", TextRole.CAPTION, Ink.MIST), top = dp(1))
+                    add(label(DapSource.pageUrl(s.videoId).removePrefix("https://"), TextRole.CAPTION, Ink.MIST), top = dp(1))
                     if (s.manual) add(label(getString(R.string.dap_confirmed), TextRole.CAPTION, Ink.LAVENDER), top = dp(1))
                     else if (s.review) add(label(getString(R.string.dap_review), TextRole.CAPTION, Ink.EMBER), top = dp(1))
                     else if (s.unchecked) add(label(getString(R.string.dap_unchecked), TextRole.CAPTION, Ink.EMBER), top = dp(1))
@@ -411,7 +415,8 @@ class DapActivity : Activity() {
     }
 
     private fun openVideo(id: String) {
-        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://youtu.be/$id"))) }
+        val url = DapPrefs.page(this, id) ?: DapSource.pageUrl(id)
+        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
     }
 
     private fun changeVideo(song: DapHub.SongState) {
@@ -427,7 +432,9 @@ class DapActivity : Activity() {
     private fun pickResult(song: DapHub.SongState, onFinished: () -> Unit = {}) {
         toast(getString(R.string.dap_pick_searching))
         HubController.scope.launch {
-            val found = YtSearch.candidates(song.title, song.artist)
+            val youtube = YtSearch.candidates(song.title, song.artist)
+            val extra = ExtraSearch.candidates(this@DapActivity, song.title, song.artist)
+            val found = if (youtube == null && extra.isEmpty()) null else youtube.orEmpty() + extra
             if (found.isNullOrEmpty()) {
                 toast(getString(R.string.dap_pick_none))
                 onFinished()
@@ -436,7 +443,7 @@ class DapActivity : Activity() {
             val wanted = DapMatch.Wanted(song.title, song.artist, song.durationSec)
             val ranked = found.distinctBy { it.videoId }
                 .sortedWith(compareByDescending<DapMatch.Candidate> { it.videoId == song.videoId }.thenByDescending { DapMatch.evaluate(wanted, it).score })
-                .take(8)
+                .take(10)
             showResultPicker(song, ranked, onFinished)
         }
     }
@@ -461,7 +468,9 @@ class DapActivity : Activity() {
             }
             val len = if (c.durationSec > 0) "%d:%02d".format(c.durationSec / 60, c.durationSec % 60) else "?"
             val diff = if (song.durationSec > 0 && c.durationSec > 0) " (%+d s)".format(c.durationSec - song.durationSec) else ""
-            val kind = getString(if (c.kind == DapMatch.Kind.SONG) R.string.dap_kind_song else R.string.dap_kind_video)
+            val source = DapSource.kindOf(c.videoId)
+            val kind = if (source != null && source != DapSource.Kind.YOUTUBE) source.label
+            else getString(if (c.kind == DapMatch.Kind.SONG) R.string.dap_kind_song else R.string.dap_kind_video)
             val text = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@DapActivity).apply {
@@ -485,6 +494,7 @@ class DapActivity : Activity() {
                 addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
                 setOnClickListener {
                     chosen = true
+                    DapResolver.remember(this@DapActivity, c)
                     DapHub.useVideo(this@DapActivity, song.key, c.videoId, DapResolver.labelOf(c))
                     toast(getString(R.string.dap_paste_saved))
                     dialog.dismiss()
@@ -494,7 +504,7 @@ class DapActivity : Activity() {
             }
             list.addView(row)
             HubController.scope.launch {
-                val bmp = loadThumbnail(c.videoId)
+                val bmp = loadThumbnail(c.thumb ?: DapSource.thumbnail(c.videoId))
                 if (bmp != null) thumb.setImageBitmap(bmp)
             }
         }
@@ -507,9 +517,10 @@ class DapActivity : Activity() {
         dialog.show()
     }
 
-    private suspend fun loadThumbnail(videoId: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+    private suspend fun loadThumbnail(url: String?): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        if (url == null) return@withContext null
         runCatching {
-            val conn = java.net.URL("https://i.ytimg.com/vi/$videoId/mqdefault.jpg").openConnection() as java.net.HttpURLConnection
+            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             conn.connectTimeout = 6_000
             conn.readTimeout = 6_000
             try {

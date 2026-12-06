@@ -47,6 +47,8 @@
     <string name="dap_confirmed">Confirmed by you</string>
     <string name="dap_unchecked">Length could not be checked</string>
     <string name="dap_skip">Skip</string>
+    <string name="dap_src_niconico">Also search niconico when YouTube has no match</string>
+    <string name="dap_src_soundcloud">Also search SoundCloud when YouTube has no match</string>
     <string name="dap_review">Titles are in different languages, please check this one</string>
     <string name="dap_kind_song">song</string>
     <string name="dap_kind_video">video</string>
@@ -62,9 +64,9 @@
     <string name="dap_pick_result">Pick from results</string>
     <string name="dap_pick_searching">Searching YouTube…</string>
     <string name="dap_pick_none">No results. Check the connection and try again.</string>
-    <string name="dap_paste_link">Paste a YouTube link</string>
+    <string name="dap_paste_link">Paste a link</string>
     <string name="dap_paste_title">Video for \"%1$s\"</string>
-    <string name="dap_paste_hint">youtube.com or youtu.be link</string>
+    <string name="dap_paste_hint">YouTube or niconico link</string>
     <string name="dap_paste_save">Use this</string>
     <string name="dap_paste_saved">Saved. Send to the player again to use it.</string>
     <string name="dap_paste_bad">No YouTube video found in that link.</string>

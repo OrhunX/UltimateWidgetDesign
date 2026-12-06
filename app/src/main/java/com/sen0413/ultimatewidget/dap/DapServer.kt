@@ -123,7 +123,7 @@ class DapServer(private val provider: Provider) {
                     send(out, 200, "OK", "text/plain; charset=utf-8", (provider.statusLine() + "\n").toByteArray(Charsets.UTF_8), headOnly)
                 path.startsWith("/track/") && path.endsWith(".mp3") -> {
                     val id = path.removePrefix("/track/").removeSuffix(".mp3")
-                    val file = if (Regex("[A-Za-z0-9_-]{11}").matches(id)) provider.file(id) else null
+                    val file = if (DapSource.isValid(id)) provider.file(id) else null
                     if (file == null || !file.exists()) {
                         send(out, 404, "Not Found", "text/plain", "no such track".toByteArray(), headOnly)
                     } else {

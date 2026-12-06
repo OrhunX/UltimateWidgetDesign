@@ -23,6 +23,10 @@ object DapMatch {
         val artist: String,
         val durationSec: Int,
         val kind: Kind,
+        /** Picture to show in the result list, when the source gives one. */
+        val thumb: String? = null,
+        /** The page of this result, for sources whose id alone is not enough to open it. */
+        val page: String? = null,
     )
 
     /** What the playlist asks for; [durationSec] is 0 when the platform did not tell us. */
@@ -87,7 +91,7 @@ object DapMatch {
 
     /** The title without decorations, extra credits and a leading "Artist - ". */
     fun coreTitle(title: String, artist: String = ""): String {
-        var t = fold(TrackMatcher.normalize(stripFeaturing(title)))
+        var t = fold(TrackMatcher.normalize(stripFeaturing(title).replace(JP_BRACKETS, " ")))
         for (a in artists(artist)) {
             if (t.startsWith("$a ")) t = t.removePrefix("$a ").trim()
         }
@@ -99,6 +103,7 @@ object DapMatch {
         return t
     }
 
+    private val JP_BRACKETS = Regex("[【「『〔［][^】」』〕］]*[】」』〕］]")
     private val OFFICIAL_CHANNEL = Regex("\\b(topic|vevo|official)\\b")
     private val FEAT_BRACKETED = Regex("""\s*[(\[]\s*(?:feat|ft|featuring)\b\.?[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
     private val FEAT_TAIL = Regex("""\s+(?:feat|ft|featuring)\b\.?\s.*$""", RegexOption.IGNORE_CASE)
@@ -168,7 +173,7 @@ object DapMatch {
         "mashup" to Regex("\\bmash ?up\\b"),
         // Not the song at all: rhythm-game plays, game footage, fan edits and instrument covers.
         "game" to Regex("\\b(osu|gameplay|beatmap|mania|taiko|ctb|fc|pp|hddt|hdhr|dthd|project ?diva|beat ?saber|sdvx|project ?sekai|arcaea|phigros|minecraft|roblox|fortnite|geometry dash)\\b|★"),
-        "edit" to Regex("\\b(amv|mmd|edit|tiktok|reaction|tutorial|music box|8 ?bit|piano|guitar|drum|bass|violin|ukulele|lofi|lo-fi)\\b"),
+        "edit" to Regex("\\b(amv|mmd|edit|tiktok|reaction|tutorial|music box|8 ?bit|piano|guitar|drum|bass|violin|ukulele|lofi|lo-fi)\\b|歌ってみた|弾いてみた|演奏してみた|踊ってみた"),
     )
 
     /**
@@ -195,6 +200,7 @@ object DapMatch {
     /** The 11-character video id in a pasted YouTube link (or a bare id); null when there is none. */
     fun videoIdFrom(text: String): String? {
         val t = text.trim()
+        DapSource.nicoIdFrom(t)?.let { return it }
         if (Regex("[A-Za-z0-9_-]{11}").matches(t)) return t
         return Regex("(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})").find(t)?.groupValues?.get(1)
     }

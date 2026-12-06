@@ -205,7 +205,7 @@ object DapHub {
     fun useVideo(context: Context, key: String, videoId: String, label: String?) {
         DapPrefs.setOverride(context, key, videoId)
         if (label != null) DapPrefs.setLabel(context, videoId, label)
-        val shown = label ?: DapPrefs.label(context, videoId) ?: "youtu.be/$videoId"
+        val shown = label ?: DapPrefs.label(context, videoId) ?: DapSource.pageUrl(videoId)
         _ui.update { ui ->
             ui.copy(songs = ui.songs.map {
                 if (it.key != key) it
@@ -272,7 +272,7 @@ object DapHub {
                         setSong(key) { it.copy(phase = Phase.MATCHING, detail = "finding the exact video") }
                         val r = DapResolver.resolve(app, entry, fresh = true)
                         val id = r.videoId
-                        if (id == null || !YouTubeLink.isVideoId(id)) {
+                        if (id == null || !DapSource.isValid(id)) {
                             fail(key, r.reason)
                         } else {
                             setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason, manual = r.manual, unchecked = r.lengthUnchecked && !r.manual, review = r.review && !r.manual, sure = r.sure) }
@@ -357,7 +357,7 @@ object DapHub {
         setSong(key) { it.copy(phase = Phase.MATCHING, detail = "finding the exact video") }
         val resolution = DapResolver.resolve(app, entry)
         val id = resolution.videoId
-        if (id == null || !YouTubeLink.isVideoId(id)) {
+        if (id == null || !DapSource.isValid(id)) {
             fail(key, resolution.reason)
             return
         }
