@@ -35,6 +35,8 @@ object DapMatch {
         val durationVerified: Boolean,
         /** Accepted although the titles are written in different scripts (e.g. Japanese vs English). */
         val review: Boolean = false,
+        /** So clearly right that nobody needs to look at it (official release, same title, same length). */
+        val sure: Boolean = false,
     )
 
     data class Choice(val candidate: Candidate?, val verdict: Verdict?, val reason: String)
@@ -225,6 +227,9 @@ object DapMatch {
 
     /** With titles that cannot be compared, the length has to agree this closely. */
     const val CROSS_SCRIPT_SEC = 4
+    /** "Sure" matches: the length agrees within this many seconds. */
+    const val SURE_SEC = 3
+    const val SURE_TITLE = 0.9
     const val CROSS_SCRIPT_BOTH_SEC = 2
 
     // ------------------------------------------------------------------ the decision
@@ -284,7 +289,12 @@ object DapMatch {
             }
             knownLength && c.durationSec <= 0 -> reject("length unknown: \"${c.title}\"")
             diff > limit -> reject("length differs by ${if (signed >= 0) "+" else "-"}$diff s: \"${c.title}\"")
-            else -> Verdict(true, score, "ok", diff >= 0)
+            else -> {
+                // Official song result, the artist's own channel or a Topic/VEVO channel; same title; same length.
+                val trustedSource = c.kind == Kind.SONG || officialChannel || artistSim >= 1.0
+                val sure = trustedSource && titleSim >= SURE_TITLE && diff in 0..SURE_SEC
+                Verdict(true, score, "ok", diff >= 0, sure = sure)
+            }
         }
     }
 

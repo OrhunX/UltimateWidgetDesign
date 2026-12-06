@@ -51,7 +51,12 @@
     <string name="dap_kind_song">song</string>
     <string name="dap_kind_video">video</string>
     <string name="dap_pick_hint">Tap to choose · long-press to watch on YouTube</string>
-    <string name="dap_fix_failed">Fix failed songs</string>
+    <string name="dap_fix_failed">Go through songs to check (%1$d)</string>
+    <string name="dap_to_check_count">%1$d to check</string>
+    <string name="dap_only_to_check">Show only songs to check</string>
+    <string name="dap_all_sure">All %1$d songs look clearly right. Nothing to check.</string>
+    <string name="dap_more_songs">…and %1$d more</string>
+    <string name="dap_current_pick">✓ Current: %1$s</string>
     <string name="dap_normalize">Even out the volume of songs</string>
     <string name="dap_change">Change</string>
     <string name="dap_pick_result">Pick from results</string>

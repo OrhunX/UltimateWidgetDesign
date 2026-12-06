@@ -25,6 +25,7 @@ object DapPrefs {
     private const val KEY_WIFI_ONLY = "wifi_only"
     private const val KEY_OVERRIDES = "overrides"
     private const val KEY_LABELS = "labels"
+    private const val KEY_SURE = "sure"
     private const val KEY_RESOLVED = "resolved"
     private const val KEY_ALIAS = "dap_wifi_key"
 
@@ -113,6 +114,11 @@ object DapPrefs {
     fun label(context: Context, videoId: String): String? = map(context, KEY_LABELS)[videoId]
 
     fun setLabel(context: Context, videoId: String, label: String?) = edit(context, KEY_LABELS, videoId, label)
+
+    /** Whether the automatic match of a song was a sure one, remembered with the match. */
+    fun sure(context: Context, key: String): Boolean = map(context, KEY_SURE)[key] == "1"
+
+    fun setSure(context: Context, key: String, sure: Boolean) = edit(context, KEY_SURE, key, if (sure) "1" else null)
 
     private fun map(context: Context, name: String): Map<String, String> {
         val raw = prefs(context).getString(name, null) ?: return emptyMap()

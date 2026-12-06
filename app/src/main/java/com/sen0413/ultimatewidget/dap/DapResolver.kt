@@ -18,6 +18,8 @@ object DapResolver {
         val label: String? = null,
         /** Matched across scripts (Japanese vs English title): worth a look before sending. */
         val review: Boolean = false,
+        /** Needs no human check. */
+        val sure: Boolean = false,
     )
 
     fun labelOf(c: DapMatch.Candidate): String {
@@ -30,10 +32,10 @@ object DapResolver {
     /** [fresh] searches again instead of reusing an earlier automatic match (hand-picked ones always stay). */
     suspend fun resolve(context: Context, entry: PlaylistEntry, fresh: Boolean = false): Resolution {
         val key = keyOf(entry)
-        DapPrefs.override(context, key)?.let { return Resolution(it, "chosen by hand", manual = true, label = DapPrefs.label(context, it)) }
-        if (!fresh) DapPrefs.resolved(context, key)?.let { return Resolution(it, "found earlier", label = DapPrefs.label(context, it)) }
+        DapPrefs.override(context, key)?.let { return Resolution(it, "chosen by hand", manual = true, label = DapPrefs.label(context, it), sure = true) }
+        if (!fresh) DapPrefs.resolved(context, key)?.let { return Resolution(it, "found earlier", label = DapPrefs.label(context, it), sure = DapPrefs.sure(context, key)) }
         // Songs imported from YouTube Music already know their video; the length is checked after the download.
-        if (YouTubeLink.isVideoId(entry.mediaId)) return Resolution(entry.mediaId, "from the playlist", lengthUnchecked = true)
+        if (YouTubeLink.isVideoId(entry.mediaId)) return Resolution(entry.mediaId, "from the playlist", lengthUnchecked = true, sure = true)
 
         val wanted = DapMatch.Wanted(entry.title, entry.artist, DapMatch.toSeconds(entry.durationMs))
         val candidates = YtSearch.candidates(entry.title, entry.artist)
@@ -43,6 +45,8 @@ object DapResolver {
         DapPrefs.setResolved(context, key, pick.videoId)
         val label = labelOf(pick)
         DapPrefs.setLabel(context, pick.videoId, label)
-        return Resolution(pick.videoId, "matched \"${pick.title}\"", lengthUnchecked = choice.verdict?.durationVerified != true, label = label, review = choice.verdict?.review == true)
+        val sure = choice.verdict?.sure == true
+        DapPrefs.setSure(context, key, sure)
+        return Resolution(pick.videoId, "matched \"${pick.title}\"", lengthUnchecked = choice.verdict?.durationVerified != true, label = label, review = choice.verdict?.review == true, sure = sure)
     }
 }

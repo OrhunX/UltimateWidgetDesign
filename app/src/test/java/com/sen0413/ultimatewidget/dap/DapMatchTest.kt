@@ -151,6 +151,16 @@ class DapMatchTest {
     }
 
     @Test
+    fun onlyClearMatchesAreSure() {
+        assertTrue(DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 216)).sure)
+        assertTrue(DapMatch.evaluate(studio, video("b", "Blue Hours", "Demo Band - Topic", 215)).sure)
+        // Accepted, but worth a look: longer upload, someone else's channel, different script.
+        assertFalse(DapMatch.evaluate(studio, song("c", "Blue Hours", "Demo Band", 215 + 20)).sure)
+        assertFalse(DapMatch.evaluate(studio, video("d", "Demo Band - Blue Hours", "Random Uploader", 215)).sure)
+        assertFalse(DapMatch.evaluate(Wanted("ブレインロット", "Tokyo Manaka", 180), song("e", "Brainrot", "Tokyo Manaka", 180)).sure)
+    }
+
+    @Test
     fun unknownWantedLengthIsAcceptedButNotVerified() {
         val v = DapMatch.evaluate(Wanted("Blue Hours", "Demo Band", 0), song("a", "Blue Hours", "Demo Band", 215))
         assertTrue(v.accepted)

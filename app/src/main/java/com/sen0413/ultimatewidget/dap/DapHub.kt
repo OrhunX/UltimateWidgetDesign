@@ -58,7 +58,13 @@ object DapHub {
         val unchecked: Boolean = false,
         /** Titles were in different scripts, so the match rests on artist and length. */
         val review: Boolean = false,
-    )
+        /** Clearly the right video; does not need a look. */
+        val sure: Boolean = false,
+    ) {
+        /** Worth a human look: no match, or a match that is not clearly right. */
+        val needsCheck: Boolean
+            get() = phase == Phase.FAILED || (videoId.isNotEmpty() && !manual && !sure)
+    }
 
     data class Ui(
         val running: Boolean = false,
@@ -71,6 +77,7 @@ object DapHub {
     ) {
         val ready: Int get() = songs.count { it.phase == Phase.READY }
         val failed: Int get() = songs.count { it.phase == Phase.FAILED }
+        val toCheck: Int get() = songs.count { it.needsCheck }
     }
 
     private const val DEVICE_WAIT_MS = 20 * 60_000L
@@ -203,7 +210,7 @@ object DapHub {
             ui.copy(songs = ui.songs.map {
                 if (it.key != key) it
                 else it.copy(
-                    videoId = videoId, match = shown, manual = true, unchecked = false, review = false,
+                    videoId = videoId, match = shown, manual = true, unchecked = false, review = false, sure = true,
                     phase = if (it.phase == Phase.READY && it.videoId == videoId) Phase.READY else Phase.CHECKED,
                     detail = "chosen by hand",
                 )
@@ -216,7 +223,7 @@ object DapHub {
         val song = _ui.value.songs.firstOrNull { it.key == key } ?: return
         if (song.videoId.isEmpty()) return
         DapPrefs.setOverride(context, key, song.videoId)
-        _ui.update { ui -> ui.copy(songs = ui.songs.map { if (it.key == key) it.copy(manual = true, unchecked = false, review = false) else it }) }
+        _ui.update { ui -> ui.copy(songs = ui.songs.map { if (it.key == key) it.copy(manual = true, unchecked = false, review = false, sure = true) else it }) }
     }
 
     suspend fun updateDownloader(context: Context) {
@@ -268,14 +275,19 @@ object DapHub {
                         if (id == null || !YouTubeLink.isVideoId(id)) {
                             fail(key, r.reason)
                         } else {
-                            setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason, manual = r.manual, unchecked = r.lengthUnchecked && !r.manual, review = r.review && !r.manual) }
+                            setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason, manual = r.manual, unchecked = r.lengthUnchecked && !r.manual, review = r.review && !r.manual, sure = r.sure) }
                         }
                     }
                 }
             }
         }
         val ui = _ui.value
-        say("Checked ${ui.songs.size} songs" + if (ui.failed > 0) ", ${ui.failed} without a match." else ". Change any that look wrong, then tap Send to the player.")
+        val sure = ui.songs.count { it.sure || it.manual }
+        say(
+            "Checked ${ui.songs.size} songs: $sure clearly right, ${ui.toCheck} to look at" +
+                (if (ui.failed > 0) " (${ui.failed} without a match)." else ".") +
+                " Only those need you; then tap Send to the player.",
+        )
     }
 
     /** The songs of the chosen playlists (refreshed first if asked), also put in the list; null when none are chosen. */
@@ -349,7 +361,7 @@ object DapHub {
             fail(key, resolution.reason)
             return
         }
-        setSong(key) { it.copy(videoId = id, match = resolution.label ?: id, manual = resolution.manual, review = resolution.review && !resolution.manual) }
+        setSong(key) { it.copy(videoId = id, match = resolution.label ?: id, manual = resolution.manual, review = resolution.review && !resolution.manual, sure = resolution.sure) }
         val file = Mp3Fetcher.fileFor(app, id)
         if (!file.exists() || file.length() < 10_000) {
             setSong(key) { it.copy(phase = Phase.DOWNLOADING, detail = "downloading", percent = 0) }

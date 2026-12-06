@@ -94,7 +94,7 @@ class DapActivity : Activity() {
         songsBox = column {}
         sendButton = pill(getString(R.string.dap_send), filled = true) { send() }
         checkButton = pill(getString(R.string.dap_check), filled = false) { check() }
-        fixButton = pill(getString(R.string.dap_fix_failed), filled = false) { fixFailed() }
+        fixButton = pill(getString(R.string.dap_fix_failed, 0), filled = false) { fixFailed() }
         stopButton = pill(getString(R.string.dap_stop), filled = false) { DapHub.stop(this) }
 
         val content = column {
@@ -153,6 +153,10 @@ class DapActivity : Activity() {
 
             add(card {
                 add(label(getString(R.string.dap_songs_title), TextRole.HEADING))
+                add(optionRow(getString(R.string.dap_only_to_check), onlyToCheck) {
+                    onlyToCheck = it
+                    showSongs(DapHub.ui.value.songs)
+                }, top = dp(8))
                 add(songsBox, top = dp(8))
             }, top = dp(16))
         }
@@ -247,7 +251,8 @@ class DapActivity : Activity() {
         }
         messageLine.text = ui.message
         messageLine.visibility = if (ui.message.isEmpty()) View.GONE else View.VISIBLE
-        summaryLine.text = if (ui.songs.isEmpty()) "" else getString(R.string.dap_summary, ui.ready, ui.songs.size, ui.failed)
+        summaryLine.text = if (ui.songs.isEmpty()) "" else
+            getString(R.string.dap_summary, ui.ready, ui.songs.size, ui.failed) + " · " + getString(R.string.dap_to_check_count, ui.toCheck)
         summaryLine.visibility = if (ui.songs.isEmpty()) View.GONE else View.VISIBLE
         val locked = ui.running || ui.busy
         sendButton.alpha = if (locked) 0.4f else 1f
@@ -256,9 +261,11 @@ class DapActivity : Activity() {
         checkButton.isEnabled = !locked
         stopButton.visibility = if (ui.running) View.VISIBLE else View.GONE
         checkButton.visibility = if (ui.running) View.GONE else View.VISIBLE
-        fixButton.visibility = if (!ui.running && ui.failed > 0) View.VISIBLE else View.GONE
-        if (ui.songs != shownSongs) {
+        fixButton.visibility = if (!ui.running && ui.toCheck > 0) View.VISIBLE else View.GONE
+        fixButton.text = getString(R.string.dap_fix_failed, ui.toCheck)
+        if (ui.songs != shownSongs || ui.running != shownRunning) {
             shownSongs = ui.songs
+            shownRunning = ui.running
             showSongs(ui.songs)
         }
     }
@@ -282,13 +289,25 @@ class DapActivity : Activity() {
         }
     }
 
+    private var onlyToCheck = true
+    private var shownRunning = false
+
     private fun showSongs(songs: List<DapHub.SongState>) {
         songsBox.removeAllViews()
         if (songs.isEmpty()) {
             songsBox.add(label(getString(R.string.dap_songs_none), TextRole.CAPTION, Ink.MIST))
             return
         }
-        for (s in songs) {
+        val busy = DapHub.ui.value.running
+        // While working, everything is shown; afterwards only the songs that need a look (if chosen).
+        val visible = if (onlyToCheck && !busy) songs.filter { it.needsCheck } else songs
+        if (visible.isEmpty()) {
+            songsBox.add(label(getString(R.string.dap_all_sure, songs.size), TextRole.CAPTION, Ink.LAVENDER))
+            return
+        }
+        // Shown views are capped so a 500-song list stays smooth; the rest is counted.
+        val cap = 150
+        for (s in visible.take(cap)) {
             val color = when (s.phase) {
                 DapHub.Phase.READY -> Ink.LAVENDER
                 DapHub.Phase.FAILED -> Ink.EMBER
@@ -386,6 +405,9 @@ class DapActivity : Activity() {
     private fun forget() {
         if (DapPrefs.device(this) == null) return
         withBluetooth { HubController.scope.launch { DapHub.forgetDevice(this@DapActivity) } }
+        if (visible.size > cap) {
+            songsBox.add(label(getString(R.string.dap_more_songs, visible.size - cap), TextRole.CAPTION, Ink.MIST), top = dp(8))
+        }
     }
 
     private fun openVideo(id: String) {
@@ -413,7 +435,7 @@ class DapActivity : Activity() {
             }
             val wanted = DapMatch.Wanted(song.title, song.artist, song.durationSec)
             val ranked = found.distinctBy { it.videoId }
-                .sortedByDescending { DapMatch.evaluate(wanted, it).score }
+                .sortedWith(compareByDescending<DapMatch.Candidate> { it.videoId == song.videoId }.thenByDescending { DapMatch.evaluate(wanted, it).score })
                 .take(8)
             showResultPicker(song, ranked, onFinished)
         }
@@ -443,7 +465,7 @@ class DapActivity : Activity() {
             val text = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@DapActivity).apply {
-                    this.text = c.title
+                    this.text = if (c.videoId == song.videoId) getString(R.string.dap_current_pick, c.title) else c.title
                     setTextColor(0xFFFFFFFF.toInt())
                     textSize = 14f
                     maxLines = 2
@@ -501,7 +523,8 @@ class DapActivity : Activity() {
 
     /** Goes through every song without a match, one result list after another. */
     private fun fixFailed() {
-        val queue = DapHub.ui.value.songs.filter { it.phase == DapHub.Phase.FAILED }.toMutableList()
+        val queue = DapHub.ui.value.songs.filter { it.needsCheck }
+            .sortedBy { if (it.phase == DapHub.Phase.FAILED) 0 else 1 }.toMutableList()
         fun next() {
             val song = queue.removeFirstOrNull() ?: return
             pickResult(song) { next() }
