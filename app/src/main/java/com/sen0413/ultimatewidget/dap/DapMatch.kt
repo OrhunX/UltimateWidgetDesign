@@ -140,7 +140,9 @@ object DapMatch {
         val titleText = fold(candidate.title)
         var best = 0.0
         for (w in wanted) {
-            if (containsWords(whole, w) || containsWords(titleText, w)) best = 1.0
+            if (containsWords(whole, w)) best = 1.0
+            // Named only in the title of someone else's upload: fine, but the artist's own channel ranks higher.
+            else if (containsWords(titleText, w)) best = max(best, 0.85)
             for (p in parts) best = max(best, ratio(w, p))
         }
         return best
@@ -162,6 +164,9 @@ object DapMatch {
         "cover" to Regex("\\bcover\\b"),
         "reverb" to Regex("\\breverb\\b"),
         "mashup" to Regex("\\bmash ?up\\b"),
+        // Not the song at all: rhythm-game plays, game footage, fan edits and instrument covers.
+        "game" to Regex("\\b(osu|gameplay|beatmap|mania|taiko|ctb|fc|pp|hddt|hdhr|dthd|project ?diva|beat ?saber|sdvx|project ?sekai|arcaea|phigros|minecraft|roblox|fortnite|geometry dash)\\b|★"),
+        "edit" to Regex("\\b(amv|mmd|edit|tiktok|reaction|tutorial|music box|8 ?bit|piano|guitar|drum|bass|violin|ukulele|lofi|lo-fi)\\b"),
     )
 
     /**

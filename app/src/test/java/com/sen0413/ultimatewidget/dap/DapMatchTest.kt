@@ -130,6 +130,27 @@ class DapMatchTest {
     }
 
     @Test
+    fun rhythmGamePlaysAndCoversAreNotTheSong() {
+        for (bad in listOf(
+            "Demo Band - Blue Hours [Insane] osu!", "Blue Hours | Gameplay", "Demo Band - Blue Hours [Extra] 7.2★",
+            "Blue Hours (piano)", "Blue Hours AMV", "Blue Hours - Beat Saber",
+        )) {
+            assertFalse("$bad should be rejected", DapMatch.evaluate(studio, video("x", bad, "Some Player", 215)).accepted)
+        }
+        // A song whose own name has such a word is still fine.
+        assertTrue(DapMatch.evaluate(Wanted("Piano Man", "Demo Band", 200), song("a", "Piano Man", "Demo Band", 200)).accepted)
+    }
+
+    @Test
+    fun theArtistsOwnChannelBeatsAnUploadThatOnlyNamesThem() {
+        val pick = DapMatch.choose(
+            studio,
+            listOf(video("other", "Demo Band - Blue Hours", "Random Uploader", 215), video("own", "Blue Hours", "Demo Band", 215)),
+        )
+        assertEquals("own", pick.candidate?.videoId)
+    }
+
+    @Test
     fun unknownWantedLengthIsAcceptedButNotVerified() {
         val v = DapMatch.evaluate(Wanted("Blue Hours", "Demo Band", 0), song("a", "Blue Hours", "Demo Band", 215))
         assertTrue(v.accepted)
