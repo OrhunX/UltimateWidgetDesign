@@ -150,6 +150,14 @@ class DapMatchTest {
         assertEquals(0.0, DapMatch.ratio("abc", "xyz"), 0.0)
         assertTrue(DapMatch.ratio("blue hours", "blue hour") > 0.85)
     }
+    @Test
+    fun featuredGuestsAreNotPartOfTheTitle() {
+        val wanted = Wanted("Blue Hours (CD Extend)", "Demo Band", 215)
+        val v = DapMatch.evaluate(wanted, song("a", "Blue Hours (CD Extend) (feat. Guest)", "Demo Band", 215))
+        assertTrue(v.reason, v.accepted)
+        assertEquals("blue hours", DapMatch.coreTitle("Blue Hours (feat. Someone)"))
+        assertEquals("blue hours", DapMatch.coreTitle("Blue Hours ft. Someone Else"))
+    }
 }
 
 class DapVideoIdTest {

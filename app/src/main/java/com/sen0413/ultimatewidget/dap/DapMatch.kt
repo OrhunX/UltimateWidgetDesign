@@ -79,7 +79,7 @@ object DapMatch {
 
     /** The title without decorations, extra credits and a leading "Artist - ". */
     fun coreTitle(title: String, artist: String = ""): String {
-        var t = fold(TrackMatcher.normalize(title))
+        var t = fold(TrackMatcher.normalize(stripFeaturing(title)))
         for (a in artists(artist)) {
             if (t.startsWith("$a ")) t = t.removePrefix("$a ").trim()
         }
@@ -90,6 +90,13 @@ object DapMatch {
         } while (t != previous)
         return t
     }
+
+    private val FEAT_BRACKETED = Regex("""\s*[(\[]\s*(?:feat|ft|featuring)\b\.?[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+    private val FEAT_TAIL = Regex("""\s+(?:feat|ft|featuring)\b\.?\s.*$""", RegexOption.IGNORE_CASE)
+
+    /** "Song (feat. X)" and "Song feat. X" are the same song: guests are not part of the title. */
+    fun stripFeaturing(title: String): String =
+        title.replace(FEAT_BRACKETED, "").replace(FEAT_TAIL, "").trim().ifEmpty { title }
 
     /** 1.0 for identical text, 0.0 for nothing in common (edit distance relative to length). */
     fun ratio(a: String, b: String): Double {
