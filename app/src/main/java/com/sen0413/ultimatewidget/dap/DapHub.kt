@@ -183,8 +183,32 @@ object DapHub {
     /** The user chose [link] (a YouTube link or id) for the song [key]. Returns false when it holds no video id. */
     fun setManualVideo(context: Context, key: String, link: String): Boolean {
         val id = DapMatch.videoIdFrom(link) ?: return false
-        DapPrefs.setOverride(context, key, id)
+        useVideo(context, key, id, null)
+        // A pasted link has no title yet: ask YouTube for it so the list can show what was chosen.
+        scope.launch {
+            val label = YtSearch.titleOf(id) ?: return@launch
+            if (DapPrefs.override(context, key) != id) return@launch
+            DapPrefs.setLabel(context, id, label)
+            _ui.update { ui -> ui.copy(songs = ui.songs.map { if (it.key == key && it.videoId == id) it.copy(match = label) else it }) }
+        }
         return true
+    }
+
+    /** Stores the hand-picked video and shows it in the list right away. */
+    fun useVideo(context: Context, key: String, videoId: String, label: String?) {
+        DapPrefs.setOverride(context, key, videoId)
+        if (label != null) DapPrefs.setLabel(context, videoId, label)
+        val shown = label ?: DapPrefs.label(context, videoId) ?: "youtu.be/$videoId"
+        _ui.update { ui ->
+            ui.copy(songs = ui.songs.map {
+                if (it.key != key) it
+                else it.copy(
+                    videoId = videoId, match = shown, manual = true, unchecked = false, review = false,
+                    phase = if (it.phase == Phase.READY && it.videoId == videoId) Phase.READY else Phase.CHECKED,
+                    detail = "chosen by hand",
+                )
+            })
+        }
     }
 
     /** "This is the right video": the song keeps it, never searched again and not length-checked. */

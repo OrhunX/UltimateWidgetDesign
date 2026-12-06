@@ -463,8 +463,7 @@ class DapActivity : Activity() {
                 addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
                 setOnClickListener {
                     chosen = true
-                    DapPrefs.setOverride(this@DapActivity, song.key, c.videoId)
-                    DapPrefs.setLabel(this@DapActivity, c.videoId, DapResolver.labelOf(c))
+                    DapHub.useVideo(this@DapActivity, song.key, c.videoId, DapResolver.labelOf(c))
                     toast(getString(R.string.dap_paste_saved))
                     dialog.dismiss()
                     onFinished()

@@ -46,6 +46,25 @@ object YtSearch {
         all.distinctBy { it.videoId + it.kind }
     }
 
+    /** "Title · Channel" of a video, from YouTube's public oEmbed endpoint; null when it cannot be read. */
+    suspend fun titleOf(videoId: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = URL("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D$videoId")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = 6_000
+            conn.readTimeout = 6_000
+            try {
+                if (conn.responseCode != 200) return@runCatching null
+                val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val title = o.optString("title").ifBlank { return@runCatching null }
+                val author = o.optString("author_name")
+                if (author.isBlank()) title else "$title · $author"
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
     private fun search(query: String, filter: String, kind: DapMatch.Kind, hl: String = "en"): List<DapMatch.Candidate>? {
         val body = JSONObject()
             .put(
