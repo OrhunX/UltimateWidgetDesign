@@ -21,11 +21,11 @@ import java.net.URLEncoder
  */
 object YouTubeLink {
     private const val TAG = "YouTubeLink"
-    private const val SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false"
+    internal const val SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false"
     private const val NEXT_URL = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false"
     const val CLIENT_VERSION = "1.20241120.01.00"
     /** ytmusicapi's "songs" filter. */
-    private const val SONGS_FILTER = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
+    internal const val SONGS_FILTER = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
     const val MAX_QUEUE = 50
@@ -35,7 +35,7 @@ object YouTubeLink {
     fun isVideoId(id: String?): Boolean = id != null && ID.matches(id)
 
     /** ytmusicapi's "videos" filter: covers and fan uploads are often only videos, not songs. */
-    private const val VIDEOS_FILTER = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
+    internal const val VIDEOS_FILTER = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
 
     /** Words that say nothing about who made a version. */
     private val NOISE = setOf("topic", "official", "vevo", "music", "the", "and", "feat", "channel", "audio", "video", "lyrics")

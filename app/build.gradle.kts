@@ -13,11 +13,22 @@ android {
         applicationId = "com.sen0413.ultimatewidget"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "2.5"
+        versionCode = 18
+        versionName = "2.6"
         // Redirect URI registered in the Spotify developer dashboard: ultimatewidget://spotify-callback
         manifestPlaceholders["redirectSchemeName"] = "ultimatewidget"
         manifestPlaceholders["redirectHostName"] = "spotify-callback"
+        // The bundled downloader (Python, yt-dlp, ffmpeg) is large; phones from the last decade are 64-bit ARM or 32-bit ARM.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    packaging {
+        // yt-dlp and ffmpeg run as programs, so their files must be extracted to disk at install time.
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     // One fixed debug key (Android's standard debug credentials) so every CI build installs as an
@@ -66,6 +77,9 @@ dependencies {
     implementation(files("libs/spotify-auth-release-2.1.0.aar"))
     implementation(libs.gson)
     implementation(libs.androidx.browser)
+    // Downloads YouTube audio as MP3 inside the app for the DAP player (yt-dlp + ffmpeg).
+    implementation(libs.youtubedl.library)
+    implementation(libs.youtubedl.ffmpeg)
 
     testImplementation(libs.junit)
 }

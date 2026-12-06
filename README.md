@@ -1,10 +1,32 @@
-# The Ultimate Music Widget — v1.2
+# The Ultimate Music Widget — v2.6
 
 SEN0413 · Project 17 (App Widgets / Extensions)
 Orhun Utku Topal · Jaweria Qadir · Mustafa Alhussein
 
 One home-screen widget — and a full player app behind it — for every music app on the
 phone, with a visualizer driven by the real audio. No accounts or API keys are needed.
+
+## What's new in 2.6
+
+- **Send playlists to the DAP player.** *Setup → DAP player* sends imported Spotify / YouTube Music playlists to a small ESP32 music player (the "DAP", a companion hardware project). The phone pairs with it over Bluetooth LE, hands it the Wi-Fi (the phone's hotspot works; the ESP32 supports 2.4 GHz only), finds the exact YouTube video of every song, downloads it as MP3 and serves the files to the player over the local network. The player copies them to its SD card and then plays offline.
+- **Exact songs only.** A YouTube result is accepted only when title, artist, version and length all agree: length within 7 s for a song result and 4 s for a video, the same artist, and the same version tags (live, remix, acoustic, sped up, slowed, nightcore, 8D, demo, instrumental, karaoke, cover, reverb, mashup). Song results are preferred over videos. After the download the real length is checked again. A song with no safe match is not downloaded; it is listed with the reason, and a YouTube link can be pasted for it by hand.
+- **Downloads run inside the app** with yt-dlp and ffmpeg (youtubedl-android) and are converted to 44.1 kHz stereo MP3, because the player decodes MP3 and WAV. A foreground notification shows progress and has a Stop button. "Update the downloader" refreshes yt-dlp when YouTube changes.
+- Playlist links, Wi-Fi password (encrypted with the Android Keystore) and the pairing token are stored on the phone only.
+
+### DAP link contract
+
+Bluetooth LE service `d4a50000-6d61-4c9a-8e1f-0a1b2c3d4e5f`, advertised as `DAP-xxxx`. Characteristics (`d4a5000N-...`, same suffix):
+
+| N | Name | Access | Content |
+|---|---|---|---|
+| 1 | PAIR | write | `{"token":"<32 hex>"}`; the first pairing is accepted when the player has none or is in pairing mode (hold Play 3 s); afterwards every connection must write the stored token first |
+| 2 | WIFI | write | `{"ssid":"..","pass":".."}` |
+| 3 | CMD | write | `{"cmd":"sync","server":"ip:port"}`, `{"cmd":"forget_wifi"}`, `{"cmd":"unpair"}` |
+| 4 | STATUS | read, notify | `{"paired":true,"auth":true,"fw":"1","wifi":"idle\|connecting\|connected\|failed","ip":"..","sync":"idle\|running\|done\|error","done":3,"total":42,"free_mb":28000,"tracks":120}` (only `paired` before authentication) |
+
+The phone serves on port 8765 while a transfer runs: `GET /manifest.tsv` (503 until every song is processed), `GET /track/<videoId>.mp3`, `GET /`. The manifest is tab separated: `DAPSYNC<TAB>1`, then per playlist `P<TAB><dir><TAB><name>` followed by `T<TAB><videoId><TAB><bytes><TAB><file name><TAB><artist><TAB><title><TAB><seconds>`. Folder and file names are plain ASCII. The phone also answers a UDP `DAPSYNC?` broadcast on port 47800 with `DAPSYNC <port>`.
+
+Honest limits for 2.6: the code was written without a phone or the player at hand. The matching rules, manifest, message formats and address selection are unit-tested; Bluetooth, the foreground service, yt-dlp (YouTube changes often and may need a downloader update) and the screen are first exercised on a real device. Downloading YouTube audio is outside YouTube's terms of service; this is a course prototype.
 
 ## What's new in 2.5
 

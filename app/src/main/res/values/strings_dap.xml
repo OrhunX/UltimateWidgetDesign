@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings entry -->
+    <string name="dap_settings_title">DAP player</string>
+    <string name="dap_settings_body">Send your playlists to the DAP music player: pair over Bluetooth, share Wi-Fi, and it downloads the songs to its SD card.</string>
+    <string name="dap_open">Open</string>
+
+    <!-- Screen -->
+    <string name="dap_title">DAP player</string>
+    <string name="dap_back">Back</string>
+    <string name="dap_subtitle">The phone finds each song on YouTube, downloads it as MP3 and hands it to the player, which keeps it on its SD card and plays it offline.</string>
+    <string name="dap_device_title">Player</string>
+    <string name="dap_device_none">No player paired yet. Switch the player on, keep it close and tap Find and pair.</string>
+    <string name="dap_device_paired">Paired with %1$s.</string>
+    <string name="dap_device_linked">%1$s · Wi-Fi %2$s · %3$d songs · %4$d MB free</string>
+    <string name="dap_find">Find and pair</string>
+    <string name="dap_forget">Forget</string>
+    <string name="dap_pick_device">Which player?</string>
+    <string name="dap_wifi_title">Wi-Fi for the player</string>
+    <string name="dap_wifi_body">The player joins this network to download songs, for example your phone\'s hotspot. It supports 2.4 GHz only: on a hotspot, turn on \"Maximize compatibility\" or choose the 2.4 GHz band.</string>
+    <string name="dap_wifi_ssid_hint">Network name</string>
+    <string name="dap_wifi_pass_hint">Password</string>
+    <string name="dap_wifi_save">Save Wi-Fi</string>
+    <string name="dap_wifi_saved">Wi-Fi saved</string>
+    <string name="dap_playlists_title">Playlists to send</string>
+    <string name="dap_playlists_body">Import playlists from Spotify or YouTube Music in the Playlists tab, then choose the ones the player should get.</string>
+    <string name="dap_playlists_none">No playlists yet.</string>
+    <string name="dap_options_title">Options</string>
+    <string name="dap_update_first">Update imported playlists first</string>
+    <string name="dap_wifi_only">Download on Wi-Fi only</string>
+    <string name="dap_update_downloader">Update the downloader</string>
+    <string name="dap_send">Send to the player</string>
+    <string name="dap_stop">Stop</string>
+    <string name="dap_songs_title">Songs</string>
+    <string name="dap_songs_none">Nothing yet. Choose playlists and tap Send to the player.</string>
+    <string name="dap_summary">Ready %1$d of %2$d · %3$d failed</string>
+    <string name="dap_phase_waiting">waiting</string>
+    <string name="dap_phase_matching">finding</string>
+    <string name="dap_phase_downloading">%1$d%%</string>
+    <string name="dap_phase_ready">ready</string>
+    <string name="dap_phase_failed">failed</string>
+    <string name="dap_paste_link">Paste a YouTube link</string>
+    <string name="dap_paste_title">Video for \"%1$s\"</string>
+    <string name="dap_paste_hint">youtube.com or youtu.be link</string>
+    <string name="dap_paste_save">Use this</string>
+    <string name="dap_paste_saved">Saved. Send to the player again to use it.</string>
+    <string name="dap_paste_bad">No YouTube video found in that link.</string>
+    <string name="dap_choose_playlist">Choose at least one playlist first.</string>
+    <string name="dap_bt_denied">Bluetooth permission is needed to talk to the player.</string>
+
+    <!-- Notification -->
+    <string name="dap_channel">DAP transfer</string>
+    <string name="dap_notification_title">Sending music to the DAP</string>
+    <string name="dap_notification_working">Preparing songs…</string>
+</resources>

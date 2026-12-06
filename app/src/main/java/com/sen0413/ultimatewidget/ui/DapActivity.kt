@@ -1,0 +1,402 @@
+package com.sen0413.ultimatewidget.ui
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.sen0413.ultimatewidget.R
+import com.sen0413.ultimatewidget.dap.DapBle
+import com.sen0413.ultimatewidget.dap.DapHub
+import com.sen0413.ultimatewidget.dap.DapPrefs
+import com.sen0413.ultimatewidget.data.Playlist
+import com.sen0413.ultimatewidget.hub.HubController
+import com.sen0413.ultimatewidget.ui.kit.Appearance
+import com.sen0413.ultimatewidget.ui.kit.Ink
+import com.sen0413.ultimatewidget.ui.kit.TextRole
+import com.sen0413.ultimatewidget.ui.kit.Type
+import com.sen0413.ultimatewidget.ui.kit.add
+import com.sen0413.ultimatewidget.ui.kit.card
+import com.sen0413.ultimatewidget.ui.kit.chip
+import com.sen0413.ultimatewidget.ui.kit.column
+import com.sen0413.ultimatewidget.ui.kit.dp
+import com.sen0413.ultimatewidget.ui.kit.iconButton
+import com.sen0413.ultimatewidget.ui.kit.label
+import com.sen0413.ultimatewidget.ui.kit.pill
+import com.sen0413.ultimatewidget.ui.kit.rounded
+import com.sen0413.ultimatewidget.ui.kit.row
+import com.sen0413.ultimatewidget.ui.kit.setChipSelected
+import com.sen0413.ultimatewidget.ui.views.AmbientBackgroundView
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * The DAP screen: pair the player over Bluetooth, give it the Wi-Fi, choose which playlists it
+ * should get, and watch the songs being matched, downloaded and sent.
+ */
+class DapActivity : Activity() {
+    private lateinit var deviceLine: TextView
+    private lateinit var messageLine: TextView
+    private lateinit var summaryLine: TextView
+    private lateinit var sendButton: TextView
+    private lateinit var stopButton: TextView
+    private lateinit var ssidInput: EditText
+    private lateinit var passInput: EditText
+    private lateinit var playlistsBox: LinearLayout
+    private lateinit var songsBox: LinearLayout
+
+    private val jobs = ArrayList<Job>()
+    private val handler = Handler(Looper.getMainLooper())
+    private var renderQueued = false
+    private var refreshFirst = true
+    private var pendingAfterPermission: (() -> Unit)? = null
+    private var shownSongs: List<DapHub.SongState>? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        Appearance.load(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+
+        deviceLine = label("", TextRole.BODY, Ink.MIST)
+        messageLine = label("", TextRole.BODY, Ink.LAVENDER)
+        summaryLine = label("", TextRole.LABEL, Ink.PAPER)
+        ssidInput = input(getString(R.string.dap_wifi_ssid_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        passInput = input(getString(R.string.dap_wifi_pass_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        ssidInput.setText(DapPrefs.wifiSsid(this))
+        passInput.setText(DapPrefs.wifiPass(this))
+        playlistsBox = column {}
+        songsBox = column {}
+        sendButton = pill(getString(R.string.dap_send), filled = true) { send() }
+        stopButton = pill(getString(R.string.dap_stop), filled = false) { DapHub.stop(this) }
+
+        val content = column {
+            setPadding(dp(24), dp(12), dp(24), dp(32))
+            add(row {
+                add(iconButton(R.drawable.ic_back, getString(R.string.dap_back)) { finish() }, ViewGroup.LayoutParams.WRAP_CONTENT)
+                add(label(getString(R.string.dap_title), TextRole.DISPLAY), ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
+            })
+            add(label(getString(R.string.dap_subtitle), TextRole.BODY, Ink.MIST), top = dp(4))
+
+            add(card {
+                add(label(getString(R.string.dap_device_title), TextRole.HEADING))
+                add(deviceLine, top = dp(6))
+                add(row {
+                    add(pill(getString(R.string.dap_find), filled = true) { findAndPair() }, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    add(pill(getString(R.string.dap_forget), filled = false) { forget() }, ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
+                }, top = dp(12))
+            }, top = dp(16))
+
+            add(card {
+                add(label(getString(R.string.dap_wifi_title), TextRole.HEADING))
+                add(label(getString(R.string.dap_wifi_body), TextRole.CAPTION, Ink.MIST), top = dp(4))
+                add(ssidInput, top = dp(12))
+                add(passInput, top = dp(8))
+                add(pill(getString(R.string.dap_wifi_save), filled = false) { saveWifi(true) }, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(12))
+            }, top = dp(16))
+
+            add(card {
+                add(label(getString(R.string.dap_playlists_title), TextRole.HEADING))
+                add(label(getString(R.string.dap_playlists_body), TextRole.CAPTION, Ink.MIST), top = dp(4))
+                add(playlistsBox, top = dp(8))
+            }, top = dp(16))
+
+            add(card {
+                add(label(getString(R.string.dap_options_title), TextRole.HEADING))
+                add(optionRow(getString(R.string.dap_update_first), refreshFirst) { refreshFirst = it }, top = dp(8))
+                add(optionRow(getString(R.string.dap_wifi_only), DapPrefs.wifiOnly(this@DapActivity)) { DapPrefs.setWifiOnly(this@DapActivity, it) }, top = dp(8))
+                add(pill(getString(R.string.dap_update_downloader), filled = false) {
+                    HubController.scope.launch { DapHub.updateDownloader(this@DapActivity) }
+                }, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(12))
+            }, top = dp(16))
+
+            add(card {
+                add(messageLine)
+                add(summaryLine, top = dp(6))
+                add(row {
+                    add(sendButton, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    add(stopButton, ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
+                }, top = dp(12))
+            }, top = dp(16))
+
+            add(card {
+                add(label(getString(R.string.dap_songs_title), TextRole.HEADING))
+                add(songsBox, top = dp(8))
+            }, top = dp(16))
+        }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(content)
+        }
+        val root = FrameLayout(this).apply {
+            val match = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            addView(AmbientBackgroundView(this@DapActivity), match)
+            addView(scroll, match)
+            setOnApplyWindowInsetsListener { _, insets ->
+                val (top, bottom) = barInsets(insets)
+                scroll.setPadding(0, top, 0, bottom)
+                insets
+            }
+        }
+        setContentView(root)
+
+        jobs += HubController.scope.launch { DapHub.ui.collect { queueRender() } }
+        jobs += HubController.scope.launch { HubController.playlists.playlists.collect { showPlaylists(it) } }
+        render()
+    }
+
+    override fun onDestroy() {
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- building blocks
+
+    private fun input(hintText: String, type: Int): EditText = EditText(this).apply {
+        hint = hintText
+        inputType = type
+        maxLines = 1
+        setTextColor(Ink.PAPER)
+        setHintTextColor(Ink.FAINT)
+        typeface = Type.text(context)
+        textSize = 15f
+        background = rounded(Ink.SURFACE, dp(14f), Ink.STROKE, dp(1))
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+    }
+
+    private fun optionRow(text: String, initial: Boolean, onChange: (Boolean) -> Unit): View = row {
+        val on = chip(getString(R.string.on)) {}
+        val off = chip(getString(R.string.off)) {}
+        fun sync(value: Boolean) {
+            on.setChipSelected(value)
+            off.setChipSelected(!value)
+        }
+        on.setOnClickListener { sync(true); onChange(true) }
+        off.setOnClickListener { sync(false); onChange(false) }
+        sync(initial)
+        add(label(text, TextRole.BODY), 0, weight = 1f)
+        add(on, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), start = dp(8))
+        add(off, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), start = dp(8))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun barInsets(insets: WindowInsets): Pair<Int, Int> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsets.Type.ime())
+            bars.top to maxOf(bars.bottom, ime.bottom)
+        } else {
+            insets.systemWindowInsetTop to insets.systemWindowInsetBottom
+        }
+
+    // ---------------------------------------------------------------- state
+
+    private fun queueRender() {
+        if (renderQueued) return
+        renderQueued = true
+        handler.postDelayed({
+            renderQueued = false
+            render()
+        }, 250)
+    }
+
+    private fun render() {
+        val ui = DapHub.ui.value
+        val dev = DapPrefs.device(this)
+        deviceLine.text = when {
+            dev == null -> getString(R.string.dap_device_none)
+            ui.device != null && ui.deviceLinked -> getString(
+                R.string.dap_device_linked, dev.name, ui.device.wifi, ui.device.tracks, ui.device.freeMb,
+            )
+            else -> getString(R.string.dap_device_paired, dev.name)
+        }
+        messageLine.text = ui.message
+        messageLine.visibility = if (ui.message.isEmpty()) View.GONE else View.VISIBLE
+        summaryLine.text = if (ui.songs.isEmpty()) "" else getString(R.string.dap_summary, ui.ready, ui.songs.size, ui.failed)
+        summaryLine.visibility = if (ui.songs.isEmpty()) View.GONE else View.VISIBLE
+        val locked = ui.running || ui.busy
+        sendButton.alpha = if (locked) 0.4f else 1f
+        sendButton.isEnabled = !locked
+        stopButton.visibility = if (ui.running) View.VISIBLE else View.GONE
+        if (ui.songs != shownSongs) {
+            shownSongs = ui.songs
+            showSongs(ui.songs)
+        }
+    }
+
+    private fun showPlaylists(all: List<Playlist>) {
+        playlistsBox.removeAllViews()
+        if (all.isEmpty()) {
+            playlistsBox.add(label(getString(R.string.dap_playlists_none), TextRole.CAPTION, Ink.MIST))
+            return
+        }
+        val selected = DapPrefs.selected(this).toMutableSet()
+        for (pl in all) {
+            val c = chip("${pl.name} · ${pl.entries.size}") {}
+            c.setChipSelected(pl.id in selected)
+            c.setOnClickListener {
+                if (!selected.add(pl.id)) selected.remove(pl.id)
+                c.setChipSelected(pl.id in selected)
+                DapPrefs.setSelected(this, selected)
+            }
+            playlistsBox.add(c, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), top = dp(8))
+        }
+    }
+
+    private fun showSongs(songs: List<DapHub.SongState>) {
+        songsBox.removeAllViews()
+        if (songs.isEmpty()) {
+            songsBox.add(label(getString(R.string.dap_songs_none), TextRole.CAPTION, Ink.MIST))
+            return
+        }
+        for (s in songs) {
+            val color = when (s.phase) {
+                DapHub.Phase.READY -> Ink.LAVENDER
+                DapHub.Phase.FAILED -> Ink.EMBER
+                else -> Ink.MIST
+            }
+            val status = when (s.phase) {
+                DapHub.Phase.WAITING -> getString(R.string.dap_phase_waiting)
+                DapHub.Phase.MATCHING -> getString(R.string.dap_phase_matching)
+                DapHub.Phase.DOWNLOADING -> getString(R.string.dap_phase_downloading, s.percent)
+                DapHub.Phase.READY -> getString(R.string.dap_phase_ready)
+                DapHub.Phase.FAILED -> getString(R.string.dap_phase_failed)
+            }
+            songsBox.add(column {
+                setPadding(0, dp(8), 0, dp(8))
+                add(row {
+                    add(label("${s.title} · ${s.artist}", TextRole.BODY, maxLines = 1), 0, weight = 1f)
+                    add(label(status, TextRole.LABEL, color), ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
+                })
+                if (s.detail.isNotEmpty() && s.phase != DapHub.Phase.WAITING) {
+                    add(label(s.detail, TextRole.CAPTION, color), top = dp(2))
+                }
+                if (s.phase == DapHub.Phase.FAILED) {
+                    add(pill(getString(R.string.dap_paste_link), filled = false) { pasteLink(s) }, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(6))
+                }
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    private fun saveWifi(announce: Boolean) {
+        DapPrefs.setWifi(this, ssidInput.text.toString().trim(), passInput.text.toString())
+        if (announce) toast(getString(R.string.dap_wifi_saved))
+    }
+
+    private fun send() {
+        saveWifi(false)
+        if (DapPrefs.selected(this).isEmpty()) {
+            toast(getString(R.string.dap_choose_playlist))
+            return
+        }
+        val extra = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+        withBluetooth(extra) { DapHub.startSync(this, refreshFirst) }
+    }
+
+    private fun findAndPair() {
+        withBluetooth {
+            HubController.scope.launch {
+                val found = DapHub.scan(this@DapActivity)
+                when {
+                    found.isEmpty() -> Unit
+                    found.size == 1 -> pairWith(found[0])
+                    else -> chooseDevice(found)
+                }
+            }
+        }
+    }
+
+    private fun chooseDevice(found: List<DapBle.Found>) {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.dap_pick_device)
+            .setItems(found.map { "${it.name} (${it.address})" }.toTypedArray()) { _, which -> pairWith(found[which]) }
+            .show()
+    }
+
+    private fun pairWith(found: DapBle.Found) {
+        HubController.scope.launch { DapHub.pair(this@DapActivity, found) }
+    }
+
+    private fun forget() {
+        if (DapPrefs.device(this) == null) return
+        withBluetooth { HubController.scope.launch { DapHub.forgetDevice(this@DapActivity) } }
+    }
+
+    private fun pasteLink(song: DapHub.SongState) {
+        val input = EditText(this).apply {
+            hint = getString(R.string.dap_paste_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            maxLines = 1
+        }
+        val holder = FrameLayout(this).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(getString(R.string.dap_paste_title, song.title))
+            .setView(holder)
+            .setPositiveButton(R.string.dap_paste_save) { _, _ ->
+                val ok = DapHub.setManualVideo(this, song.key, input.text.toString())
+                toast(getString(if (ok) R.string.dap_paste_saved else R.string.dap_paste_bad))
+            }
+            .setNegativeButton(R.string.playlist_cancel, null)
+            .show()
+    }
+
+    // ---------------------------------------------------------------- permissions
+
+    private fun bluetoothPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    private fun withBluetooth(extra: Array<String> = emptyArray(), then: () -> Unit) {
+        val missing = (bluetoothPermissions() + extra).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) {
+            then()
+            return
+        }
+        pendingAfterPermission = then
+        requestPermissions(missing.toTypedArray(), REQUEST_BLUETOOTH)
+    }
+
+    @Deprecated("Framework Activity results; this app has no AndroidX activity dependency.")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_BLUETOOTH) return
+        val then = pendingAfterPermission
+        pendingAfterPermission = null
+        val granted = bluetoothPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        if (granted) then?.invoke() else toast(getString(R.string.dap_bt_denied))
+    }
+
+    private fun toast(text: CharSequence) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private companion object {
+        const val REQUEST_BLUETOOTH = 61
+    }
+}

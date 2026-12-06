@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'dap-*' ]
   pull_request:
   workflow_dispatch:
 
@@ -50,7 +50,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the APK as the "latest" release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'master')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

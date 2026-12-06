@@ -1,0 +1,159 @@
+package com.sen0413.ultimatewidget.dap
+
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The tiny web server on the phone that the DAP downloads its music from:
+ *  - GET /manifest.tsv     the song list (see [DapManifest])
+ *  - GET /track/<id>.mp3   one finished MP3 file
+ *  - GET /                 a plain-text status line
+ * It also answers the player's UDP "DAPSYNC?" broadcast, for networks where Bluetooth did not
+ * hand over the address.
+ */
+class DapServer(private val provider: Provider) {
+    interface Provider {
+        /** The song list, or null while it is still being prepared (the player then waits and retries). */
+        fun manifest(): String?
+        fun file(videoId: String): File?
+        fun statusLine(): String
+    }
+
+    @Volatile var port: Int = 0
+        private set
+    @Volatile var lastRequestAt: Long = 0
+        private set
+    val requests = AtomicInteger(0)
+
+    private var http: ServerSocket? = null
+    private var udp: DatagramSocket? = null
+    private val pool = Executors.newCachedThreadPool()
+
+    /** False when no port could be opened. */
+    fun start(): Boolean {
+        if (http != null) return true
+        val server = try {
+            ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(DapProtocol.HTTP_PORT)) }
+        } catch (e: IOException) {
+            try { ServerSocket(0) } catch (e2: IOException) { return false }
+        }
+        http = server
+        port = server.localPort
+        pool.execute { acceptLoop(server) }
+        try {
+            val socket = DatagramSocket(null).apply { reuseAddress = true; bind(InetSocketAddress(DapProtocol.DISCOVERY_PORT)) }
+            udp = socket
+            pool.execute { discoveryLoop(socket) }
+        } catch (e: IOException) {
+            // Discovery is optional: Bluetooth tells the player where we are.
+        }
+        return true
+    }
+
+    fun stop() {
+        runCatching { http?.close() }
+        runCatching { udp?.close() }
+        http = null
+        udp = null
+        pool.shutdownNow()
+    }
+
+    private fun acceptLoop(server: ServerSocket) {
+        while (!server.isClosed) {
+            val socket = try { server.accept() } catch (e: IOException) { return }
+            try {
+                pool.execute { handle(socket) }
+            } catch (e: Exception) {
+                runCatching { socket.close() }
+            }
+        }
+    }
+
+    private fun discoveryLoop(socket: DatagramSocket) {
+        val buffer = ByteArray(64)
+        while (!socket.isClosed) {
+            val packet = DatagramPacket(buffer, buffer.size)
+            try { socket.receive(packet) } catch (e: IOException) { return }
+            val text = String(packet.data, 0, packet.length, Charsets.US_ASCII).trim()
+            if (text.startsWith("DAPSYNC?")) {
+                val reply = "DAPSYNC $port".toByteArray(Charsets.US_ASCII)
+                runCatching { socket.send(DatagramPacket(reply, reply.size, packet.address, packet.port)) }
+            }
+        }
+    }
+
+    private fun handle(socket: Socket) {
+        socket.use { s ->
+            s.soTimeout = 30_000
+            val reader = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+            val requestLine = reader.readLine() ?: return
+            while (true) {
+                val header = reader.readLine() ?: break
+                if (header.isEmpty()) break
+            }
+            lastRequestAt = System.currentTimeMillis()
+            requests.incrementAndGet()
+            val parts = requestLine.split(' ')
+            val method = parts.getOrNull(0).orEmpty()
+            val path = parts.getOrNull(1).orEmpty().substringBefore('?')
+            val out = BufferedOutputStream(s.getOutputStream())
+            if (method != "GET" && method != "HEAD") {
+                send(out, 405, "Method Not Allowed", "text/plain", "method not allowed".toByteArray(), true)
+                return
+            }
+            val headOnly = method == "HEAD"
+            when {
+                path == "/manifest.tsv" -> {
+                    val manifest = provider.manifest()
+                    if (manifest == null) {
+                        send(out, 503, "Service Unavailable", "text/plain", "still preparing".toByteArray(), headOnly)
+                    } else {
+                        send(out, 200, "OK", "text/plain; charset=utf-8", manifest.toByteArray(Charsets.UTF_8), headOnly)
+                    }
+                }
+                path == "/" ->
+                    send(out, 200, "OK", "text/plain; charset=utf-8", (provider.statusLine() + "\n").toByteArray(Charsets.UTF_8), headOnly)
+                path.startsWith("/track/") && path.endsWith(".mp3") -> {
+                    val id = path.removePrefix("/track/").removeSuffix(".mp3")
+                    val file = if (Regex("[A-Za-z0-9_-]{11}").matches(id)) provider.file(id) else null
+                    if (file == null || !file.exists()) {
+                        send(out, 404, "Not Found", "text/plain", "no such track".toByteArray(), headOnly)
+                    } else {
+                        header(out, 200, "OK", "audio/mpeg", file.length())
+                        if (!headOnly) {
+                            file.inputStream().use { input ->
+                                val chunk = ByteArray(16 * 1024)
+                                while (true) {
+                                    val n = input.read(chunk)
+                                    if (n < 0) break
+                                    out.write(chunk, 0, n)
+                                }
+                            }
+                        }
+                        out.flush()
+                    }
+                }
+                else -> send(out, 404, "Not Found", "text/plain", "not found".toByteArray(), headOnly)
+            }
+        }
+    }
+
+    private fun header(out: BufferedOutputStream, code: Int, status: String, type: String, length: Long) {
+        val text = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: $length\r\nConnection: close\r\n\r\n"
+        out.write(text.toByteArray(Charsets.ISO_8859_1))
+    }
+
+    private fun send(out: BufferedOutputStream, code: Int, status: String, type: String, body: ByteArray, headOnly: Boolean) {
+        header(out, code, status, type, body.size.toLong())
+        if (!headOnly) out.write(body)
+        out.flush()
+    }
+}

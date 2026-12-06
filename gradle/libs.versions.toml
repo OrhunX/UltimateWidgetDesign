@@ -9,6 +9,7 @@ coroutines = "1.10.1"
 junit = "4.13.2"
 gson = "2.11.0"
 browser = "1.8.0"
+youtubedl = "0.18.1"
 
 [libraries]
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
@@ -19,6 +20,8 @@ androidx-palette = { group = "androidx.palette", name = "palette-ktx", version.r
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
+youtubedl-library = { group = "io.github.junkfood02.youtubedl-android", name = "library", version.ref = "youtubedl" }
+youtubedl-ffmpeg = { group = "io.github.junkfood02.youtubedl-android", name = "ffmpeg", version.ref = "youtubedl" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

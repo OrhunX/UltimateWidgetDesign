@@ -106,6 +106,16 @@ class SettingsScreen(host: Host) : Screen(host) {
             add(context.card {
                 rows.forEach { add(it.view) }
             }, top = dp(16))
+            add(context.card {
+                add(context.label(context.getString(R.string.dap_settings_title), TextRole.HEADING))
+                add(context.label(context.getString(R.string.dap_settings_body), TextRole.CAPTION, Ink.MIST), top = dp(4))
+                add(
+                    context.pill(context.getString(R.string.dap_open), filled = false) {
+                        context.startActivity(Intent(context, DapActivity::class.java))
+                    },
+                    ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(12),
+                )
+            }, top = dp(16))
             add(appearanceCard(), top = dp(16))
             add(context.card {
                 add(context.label(context.getString(R.string.about_title), TextRole.HEADING))
