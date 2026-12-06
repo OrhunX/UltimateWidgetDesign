@@ -69,14 +69,28 @@ class DapMatchTest {
     }
 
     @Test
-    fun durationLimitsDifferForSongsAndVideos() {
-        assertTrue(DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 + 7)).accepted)
-        assertFalse(DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 + 8)).accepted)
-        assertTrue(DapMatch.evaluate(studio, video("a", "Blue Hours", "Demo Band", 215 - 4)).accepted)
-        assertFalse(DapMatch.evaluate(studio, video("a", "Blue Hours", "Demo Band", 215 - 5)).accepted)
-        val far = DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 + 20))
+    fun videosMayRunLongerThanTheSongButNotMuchShorter() {
+        // Intros, outros and end cards make uploads longer than the studio track.
+        assertTrue(DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 + 45)).accepted)
+        assertFalse(DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 + 46)).accepted)
+        assertTrue(DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 - 10)).accepted)
+        assertFalse(DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 - 11)).accepted)
+        assertTrue(DapMatch.evaluate(studio, video("a", "Blue Hours", "Demo Band", 215 + 60)).accepted)
+        assertFalse(DapMatch.evaluate(studio, video("a", "Blue Hours", "Demo Band", 215 + 61)).accepted)
+        assertTrue(DapMatch.evaluate(studio, video("a", "Blue Hours", "Demo Band", 215 - 6)).accepted)
+        assertFalse(DapMatch.evaluate(studio, video("a", "Blue Hours", "Demo Band", 215 - 7)).accepted)
+        val far = DapMatch.evaluate(studio, song("a", "Blue Hours", "Demo Band", 215 + 120))
         assertFalse(far.accepted)
-        assertTrue(far.reason, far.reason.startsWith("length differs by 20"))
+        assertTrue(far.reason, far.reason.startsWith("length differs by +120"))
+    }
+
+    @Test
+    fun theClosestLengthWinsAmongAcceptableResults() {
+        val pick = DapMatch.choose(
+            studio,
+            listOf(song("long", "Blue Hours", "Demo Band", 215 + 30), song("exact", "Blue Hours", "Demo Band", 216)),
+        )
+        assertEquals("exact", pick.candidate?.videoId)
     }
 
     @Test

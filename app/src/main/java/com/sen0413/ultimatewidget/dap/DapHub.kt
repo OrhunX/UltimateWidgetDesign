@@ -67,7 +67,6 @@ object DapHub {
         val failed: Int get() = songs.count { it.phase == Phase.FAILED }
     }
 
-    private const val LENGTH_TOLERANCE_SEC = DapMatch.SONG_DURATION_TOLERANCE_SEC
     private const val DEVICE_WAIT_MS = 20 * 60_000L
     private const val IDLE_LINGER_MS = 3 * 60_000L
 
@@ -329,7 +328,7 @@ object DapHub {
         }
         val actual = Mp3Fetcher.durationSec(file)
         val wanted = DapMatch.toSeconds(entry.durationMs)
-        if (!resolution.manual && wanted > 0 && actual > 0 && abs(actual - wanted) > LENGTH_TOLERANCE_SEC) {
+        if (!resolution.manual && wanted > 0 && actual > 0 && (actual - wanted > DapMatch.VIDEO_LONGER_SEC || wanted - actual > DapMatch.SONG_SHORTER_SEC)) {
             file.delete()
             DapPrefs.setResolved(app, key, null)
             fail(key, "the download is $actual s long but the song is $wanted s, so it is another version")

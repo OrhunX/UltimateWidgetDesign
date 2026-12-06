@@ -19,12 +19,24 @@ object YtSearch {
 
     /** Songs first, then videos; null when YouTube could not be reached at all. */
     suspend fun candidates(title: String, artist: String): List<DapMatch.Candidate>? = withContext(Dispatchers.IO) {
-        val query = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
-        if (query.isBlank()) return@withContext emptyList()
-        val songs = search(query, YouTubeLink.SONGS_FILTER, DapMatch.Kind.SONG)
-        val videos = search(query, YouTubeLink.VIDEOS_FILTER, DapMatch.Kind.VIDEO)
-        if (songs == null && videos == null) return@withContext null
-        ((songs ?: emptyList()) + (videos ?: emptyList())).distinctBy { it.videoId + it.kind }
+        val clean = DapMatch.stripFeaturing(title)
+        val first = artist.split(",").firstOrNull()?.trim().orEmpty()
+        // All credited artists together, then the lead artist alone: a long artist list can bury the right result.
+        val queries = listOf(listOf(title, artist), listOf(clean, first), listOf(clean))
+            .map { parts -> parts.filter { it.isNotBlank() }.joinToString(" ") }
+            .filter { it.isNotBlank() }
+            .distinct()
+        if (queries.isEmpty()) return@withContext emptyList()
+        var reached = false
+        val all = ArrayList<DapMatch.Candidate>()
+        for (q in queries) {
+            val songs = search(q, YouTubeLink.SONGS_FILTER, DapMatch.Kind.SONG)
+            val videos = search(q, YouTubeLink.VIDEOS_FILTER, DapMatch.Kind.VIDEO)
+            if (songs != null || videos != null) reached = true
+            all += songs.orEmpty() + videos.orEmpty()
+        }
+        if (!reached) return@withContext null
+        all.distinctBy { it.videoId + it.kind }
     }
 
     private fun search(query: String, filter: String, kind: DapMatch.Kind): List<DapMatch.Candidate>? {

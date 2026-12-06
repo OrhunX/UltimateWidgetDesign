@@ -37,8 +37,12 @@ object DapMatch {
 
     data class Choice(val candidate: Candidate?, val verdict: Verdict?, val reason: String)
 
-    const val SONG_DURATION_TOLERANCE_SEC = 7
-    const val VIDEO_DURATION_TOLERANCE_SEC = 4
+    /** A video may be longer than the song (intro, outro, end card) but rarely shorter. */
+    const val SONG_LONGER_SEC = 45
+    const val SONG_SHORTER_SEC = 10
+    const val VIDEO_LONGER_SEC = 60
+    const val VIDEO_SHORTER_SEC = 6
+    const val SONG_DURATION_TOLERANCE_SEC = SONG_SHORTER_SEC
     const val ARTIST_MIN = 0.75
     const val SONG_TITLE_MIN = 0.7
     const val VIDEO_TITLE_MIN = 0.8
@@ -198,11 +202,14 @@ object DapMatch {
         val candidateText = if (c.kind == Kind.VIDEO) c.title + " " + c.artist else c.title
         val candidateTags = versionTags(candidateText, wantedArtists) - own
 
-        val tolerance = if (c.kind == Kind.SONG) SONG_DURATION_TOLERANCE_SEC else VIDEO_DURATION_TOLERANCE_SEC
+        val longerMax = if (c.kind == Kind.SONG) SONG_LONGER_SEC else VIDEO_LONGER_SEC
+        val shorterMax = if (c.kind == Kind.SONG) SONG_SHORTER_SEC else VIDEO_SHORTER_SEC
         val knownLength = wanted.durationSec > 0
-        val diff = if (knownLength && c.durationSec > 0) abs(wanted.durationSec - c.durationSec) else -1
+        val signed = if (knownLength && c.durationSec > 0) c.durationSec - wanted.durationSec else 0
+        val diff = if (knownLength && c.durationSec > 0) abs(signed) else -1
+        val limit = if (signed >= 0) longerMax else shorterMax
         val closeness = when {
-            diff >= 0 -> (1.0 - diff.toDouble() / (tolerance + 1)).coerceIn(0.0, 1.0)
+            diff >= 0 -> (1.0 - diff.toDouble() / (limit + 1)).coerceIn(0.0, 1.0)
             else -> 0.5
         }
         val score = titleSim * 0.5 + artistSim * 0.3 + closeness * 0.2 + if (c.kind == Kind.SONG) 0.05 else 0.0
@@ -217,7 +224,7 @@ object DapMatch {
                 reject("version differs (${extra.joinToString(", ")}): \"${c.title}\"")
             }
             knownLength && c.durationSec <= 0 -> reject("length unknown: \"${c.title}\"")
-            diff > tolerance -> reject("length differs by $diff s: \"${c.title}\"")
+            diff > limit -> reject("length differs by ${if (signed >= 0) "+" else "-"}$diff s: \"${c.title}\"")
             else -> Verdict(true, score, "ok", diff >= 0)
         }
     }
