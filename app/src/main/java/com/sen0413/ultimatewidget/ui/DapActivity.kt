@@ -20,7 +20,9 @@ import android.widget.Toast
 import com.sen0413.ultimatewidget.R
 import com.sen0413.ultimatewidget.dap.DapBle
 import com.sen0413.ultimatewidget.dap.DapHub
+import com.sen0413.ultimatewidget.dap.DapMatch
 import com.sen0413.ultimatewidget.dap.DapPrefs
+import com.sen0413.ultimatewidget.dap.YtSearch
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.hub.HubController
 import com.sen0413.ultimatewidget.ui.kit.Appearance
@@ -292,7 +294,10 @@ class DapActivity : Activity() {
                     add(label(s.detail, TextRole.CAPTION, color), top = dp(2))
                 }
                 if (s.phase == DapHub.Phase.FAILED) {
-                    add(pill(getString(R.string.dap_paste_link), filled = false) { pasteLink(s) }, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(6))
+                    add(row {
+                        add(pill(getString(R.string.dap_pick_result), filled = false) { pickResult(s) }, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        add(pill(getString(R.string.dap_paste_link), filled = false) { pasteLink(s) }, ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
+                    }, top = dp(6))
                 }
             })
         }
@@ -342,6 +347,35 @@ class DapActivity : Activity() {
     private fun forget() {
         if (DapPrefs.device(this) == null) return
         withBluetooth { HubController.scope.launch { DapHub.forgetDevice(this@DapActivity) } }
+    }
+
+    /** Lists the closest YouTube results for a failed song so the right one can be chosen with a tap. */
+    private fun pickResult(song: DapHub.SongState) {
+        toast(getString(R.string.dap_pick_searching))
+        HubController.scope.launch {
+            val found = YtSearch.candidates(song.title, song.artist)
+            if (found.isNullOrEmpty()) {
+                toast(getString(R.string.dap_pick_none))
+                return@launch
+            }
+            val wanted = DapMatch.Wanted(song.title, song.artist, song.durationSec)
+            val ranked = found.distinctBy { it.videoId }
+                .sortedByDescending { DapMatch.evaluate(wanted, it).score }
+                .take(8)
+            val lines = ranked.map { c ->
+                val len = if (c.durationSec > 0) "%d:%02d".format(c.durationSec / 60, c.durationSec % 60) else "?"
+                val diff = if (song.durationSec > 0 && c.durationSec > 0) " (%+d s)".format(c.durationSec - song.durationSec) else ""
+                "${c.title}\n${c.artist} · $len$diff"
+            }.toTypedArray()
+            AlertDialog.Builder(this@DapActivity, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle(getString(R.string.dap_paste_title, song.title))
+                .setItems(lines) { _, which ->
+                    DapPrefs.setOverride(this@DapActivity, song.key, ranked[which].videoId)
+                    toast(getString(R.string.dap_paste_saved))
+                }
+                .setNegativeButton(R.string.playlist_cancel, null)
+                .show()
+        }
     }
 
     private fun pasteLink(song: DapHub.SongState) {

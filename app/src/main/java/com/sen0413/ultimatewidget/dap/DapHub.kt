@@ -47,6 +47,8 @@ object DapHub {
         val phase: Phase,
         val detail: String = "",
         val percent: Int = 0,
+        /** Length the playlist gives for the song, 0 when unknown. */
+        val durationSec: Int = 0,
     )
 
     data class Ui(
@@ -214,7 +216,7 @@ object DapHub {
         val entries = LinkedHashMap<String, PlaylistEntry>()
         for (pl in playlists) for (e in pl.entries) entries.putIfAbsent(DapResolver.keyOf(e), e)
         _ui.update { ui ->
-            ui.copy(songs = entries.map { (k, e) -> SongState(k, e.title, e.artist, Phase.WAITING) })
+            ui.copy(songs = entries.map { (k, e) -> SongState(k, e.title, e.artist, Phase.WAITING, durationSec = DapMatch.toSeconds(e.durationMs)) })
         }
 
         val dapServer = DapServer(provider)

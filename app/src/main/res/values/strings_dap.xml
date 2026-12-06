@@ -39,6 +39,9 @@
     <string name="dap_phase_downloading">%1$d%%</string>
     <string name="dap_phase_ready">ready</string>
     <string name="dap_phase_failed">failed</string>
+    <string name="dap_pick_result">Pick from results</string>
+    <string name="dap_pick_searching">Searching YouTube…</string>
+    <string name="dap_pick_none">No results. Check the connection and try again.</string>
     <string name="dap_paste_link">Paste a YouTube link</string>
     <string name="dap_paste_title">Video for \"%1$s\"</string>
     <string name="dap_paste_hint">youtube.com or youtu.be link</string>
