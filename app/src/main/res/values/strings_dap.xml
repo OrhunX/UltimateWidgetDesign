@@ -39,6 +39,11 @@
     <string name="dap_phase_downloading">%1$d%%</string>
     <string name="dap_phase_ready">ready</string>
     <string name="dap_phase_failed">failed</string>
+    <string name="dap_check">Check matches first</string>
+    <string name="dap_phase_checked">match found</string>
+    <string name="dap_match_line">YouTube: %1$s</string>
+    <string name="dap_open_video">Open video</string>
+    <string name="dap_change">Change</string>
     <string name="dap_pick_result">Pick from results</string>
     <string name="dap_pick_searching">Searching YouTube…</string>
     <string name="dap_pick_none">No results. Check the connection and try again.</string>

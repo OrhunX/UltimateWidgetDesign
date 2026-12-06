@@ -38,7 +38,7 @@ import kotlin.math.abs
  * The player then copies the files to its SD card and plays them offline.
  */
 object DapHub {
-    enum class Phase { WAITING, MATCHING, DOWNLOADING, READY, FAILED }
+    enum class Phase { WAITING, MATCHING, CHECKED, DOWNLOADING, READY, FAILED }
 
     data class SongState(
         val key: String,
@@ -49,6 +49,9 @@ object DapHub {
         val percent: Int = 0,
         /** Length the playlist gives for the song, 0 when unknown. */
         val durationSec: Int = 0,
+        /** The YouTube video chosen for this song ("" until matched) and how it is described. */
+        val videoId: String = "",
+        val match: String = "",
     )
 
     data class Ui(
@@ -188,17 +191,58 @@ object DapHub {
 
     // ------------------------------------------------------------------ the job
 
-    private suspend fun runSync(refresh: Boolean) {
-        ready.clear()
-        readyIds.clear()
-        manifestText = null
-        _ui.update { it.copy(running = true, message = "Starting…", songs = emptyList(), server = "") }
-        DapService.start(app)
+    @Volatile private var quiet = false
 
-        if (DapPrefs.wifiOnly(app) && !onWifi()) {
-            say("Wi-Fi only is on, but the phone is not on Wi-Fi.")
-            return
+    /** Only finds the video for every song, without downloading, so the matches can be checked first. */
+    fun preview(context: Context, refreshPlaylists: Boolean) {
+        app = context.applicationContext
+        if (isRunning()) return
+        job = scope.launch {
+            quiet = true
+            try {
+                runPreview(refreshPlaylists)
+            } catch (e: CancellationException) {
+                say("Stopped.")
+                throw e
+            } catch (t: Throwable) {
+                say("Checking failed: ${t.message ?: t.javaClass.simpleName}")
+            } finally {
+                quiet = false
+                _ui.update { it.copy(running = false) }
+            }
         }
+    }
+
+    private suspend fun runPreview(refresh: Boolean) {
+        _ui.update { it.copy(running = true, message = "Finding the video for every song…", songs = emptyList(), server = "") }
+        val (_, entries) = collectEntries(refresh) ?: return
+        coroutineScope {
+            val gate = Semaphore(3)
+            for ((key, entry) in entries) {
+                launch {
+                    gate.withPermit {
+                        if (entry.isLocal) {
+                            fail(key, "a file on this phone; only YouTube songs are sent for now")
+                            return@withPermit
+                        }
+                        setSong(key) { it.copy(phase = Phase.MATCHING, detail = "finding the exact video") }
+                        val r = DapResolver.resolve(app, entry)
+                        val id = r.videoId
+                        if (id == null || !YouTubeLink.isVideoId(id)) {
+                            fail(key, r.reason)
+                        } else {
+                            setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason) }
+                        }
+                    }
+                }
+            }
+        }
+        val ui = _ui.value
+        say("Checked ${ui.songs.size} songs" + if (ui.failed > 0) ", ${ui.failed} without a match." else ". Change any that look wrong, then tap Send to the player.")
+    }
+
+    /** The songs of the chosen playlists (refreshed first if asked), also put in the list; null when none are chosen. */
+    private suspend fun collectEntries(refresh: Boolean): Pair<List<Playlist>, LinkedHashMap<String, PlaylistEntry>>? {
         val store = HubController.playlists
         val selected = DapPrefs.selected(app)
         if (refresh) {
@@ -211,13 +255,28 @@ object DapHub {
         val playlists = store.playlists.value.filter { it.id in selected }
         if (playlists.isEmpty()) {
             say("Choose at least one playlist first.")
-            return
+            return null
         }
         val entries = LinkedHashMap<String, PlaylistEntry>()
         for (pl in playlists) for (e in pl.entries) entries.putIfAbsent(DapResolver.keyOf(e), e)
         _ui.update { ui ->
             ui.copy(songs = entries.map { (k, e) -> SongState(k, e.title, e.artist, Phase.WAITING, durationSec = DapMatch.toSeconds(e.durationMs)) })
         }
+        return playlists to entries
+    }
+
+    private suspend fun runSync(refresh: Boolean) {
+        ready.clear()
+        readyIds.clear()
+        manifestText = null
+        _ui.update { it.copy(running = true, message = "Starting…", songs = emptyList(), server = "") }
+        DapService.start(app)
+
+        if (DapPrefs.wifiOnly(app) && !onWifi()) {
+            say("Wi-Fi only is on, but the phone is not on Wi-Fi.")
+            return
+        }
+        val (playlists, entries) = collectEntries(refresh) ?: return
 
         val dapServer = DapServer(provider)
         if (!dapServer.start()) {
@@ -253,6 +312,7 @@ object DapHub {
             fail(key, resolution.reason)
             return
         }
+        setSong(key) { it.copy(videoId = id, match = resolution.label ?: id) }
         val file = Mp3Fetcher.fileFor(app, id)
         if (!file.exists() || file.length() < 10_000) {
             setSong(key) { it.copy(phase = Phase.DOWNLOADING, detail = "downloading", percent = 0) }
@@ -286,6 +346,7 @@ object DapHub {
 
     private fun setSong(key: String, change: (SongState) -> SongState) {
         _ui.update { ui -> ui.copy(songs = ui.songs.map { if (it.key == key) change(it) else it }) }
+        if (quiet) return
         val ui = _ui.value
         DapService.update(app, "Ready ${ui.ready} of ${ui.songs.size}" + if (ui.failed > 0) " · ${ui.failed} failed" else "")
     }

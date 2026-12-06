@@ -22,6 +22,7 @@ import com.sen0413.ultimatewidget.dap.DapBle
 import com.sen0413.ultimatewidget.dap.DapHub
 import com.sen0413.ultimatewidget.dap.DapMatch
 import com.sen0413.ultimatewidget.dap.DapPrefs
+import com.sen0413.ultimatewidget.dap.DapResolver
 import com.sen0413.ultimatewidget.dap.YtSearch
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.hub.HubController
@@ -53,6 +54,7 @@ class DapActivity : Activity() {
     private lateinit var messageLine: TextView
     private lateinit var summaryLine: TextView
     private lateinit var sendButton: TextView
+    private lateinit var checkButton: TextView
     private lateinit var stopButton: TextView
     private lateinit var ssidInput: EditText
     private lateinit var passInput: EditText
@@ -87,6 +89,7 @@ class DapActivity : Activity() {
         playlistsBox = column {}
         songsBox = column {}
         sendButton = pill(getString(R.string.dap_send), filled = true) { send() }
+        checkButton = pill(getString(R.string.dap_check), filled = false) { check() }
         stopButton = pill(getString(R.string.dap_stop), filled = false) { DapHub.stop(this) }
 
         val content = column {
@@ -134,6 +137,7 @@ class DapActivity : Activity() {
                 add(summaryLine, top = dp(6))
                 add(row {
                     add(sendButton, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    add(checkButton, ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
                     add(stopButton, ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
                 }, top = dp(12))
             }, top = dp(16))
@@ -239,7 +243,10 @@ class DapActivity : Activity() {
         val locked = ui.running || ui.busy
         sendButton.alpha = if (locked) 0.4f else 1f
         sendButton.isEnabled = !locked
+        checkButton.alpha = if (locked) 0.4f else 1f
+        checkButton.isEnabled = !locked
         stopButton.visibility = if (ui.running) View.VISIBLE else View.GONE
+        checkButton.visibility = if (ui.running) View.GONE else View.VISIBLE
         if (ui.songs != shownSongs) {
             shownSongs = ui.songs
             showSongs(ui.songs)
@@ -280,6 +287,7 @@ class DapActivity : Activity() {
             val status = when (s.phase) {
                 DapHub.Phase.WAITING -> getString(R.string.dap_phase_waiting)
                 DapHub.Phase.MATCHING -> getString(R.string.dap_phase_matching)
+                DapHub.Phase.CHECKED -> getString(R.string.dap_phase_checked)
                 DapHub.Phase.DOWNLOADING -> getString(R.string.dap_phase_downloading, s.percent)
                 DapHub.Phase.READY -> getString(R.string.dap_phase_ready)
                 DapHub.Phase.FAILED -> getString(R.string.dap_phase_failed)
@@ -293,10 +301,16 @@ class DapActivity : Activity() {
                 if (s.detail.isNotEmpty() && s.phase != DapHub.Phase.WAITING) {
                     add(label(s.detail, TextRole.CAPTION, color), top = dp(2))
                 }
-                if (s.phase == DapHub.Phase.FAILED) {
+                if (s.videoId.isNotEmpty() && s.phase != DapHub.Phase.FAILED) {
+                    add(label(getString(R.string.dap_match_line, s.match), TextRole.CAPTION, Ink.MIST), top = dp(2))
+                    add(label("youtu.be/${s.videoId}", TextRole.CAPTION, Ink.MIST), top = dp(1))
+                }
+                if (s.phase != DapHub.Phase.WAITING && s.phase != DapHub.Phase.MATCHING && s.phase != DapHub.Phase.DOWNLOADING) {
                     add(row {
-                        add(pill(getString(R.string.dap_pick_result), filled = false) { pickResult(s) }, ViewGroup.LayoutParams.WRAP_CONTENT)
-                        add(pill(getString(R.string.dap_paste_link), filled = false) { pasteLink(s) }, ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
+                        if (s.videoId.isNotEmpty()) {
+                            add(pill(getString(R.string.dap_open_video), filled = false) { openVideo(s.videoId) }, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        }
+                        add(pill(getString(R.string.dap_change), filled = false) { changeVideo(s) }, ViewGroup.LayoutParams.WRAP_CONTENT, start = if (s.videoId.isNotEmpty()) dp(8) else 0)
                     }, top = dp(6))
                 }
             })
@@ -308,6 +322,15 @@ class DapActivity : Activity() {
     private fun saveWifi(announce: Boolean) {
         DapPrefs.setWifi(this, ssidInput.text.toString().trim(), passInput.text.toString())
         if (announce) toast(getString(R.string.dap_wifi_saved))
+    }
+
+    /** Finds the video for each song without downloading, so the matches can be reviewed first. */
+    private fun check() {
+        if (DapPrefs.selected(this).isEmpty()) {
+            toast(getString(R.string.dap_choose_playlist))
+            return
+        }
+        DapHub.preview(this, refreshFirst)
     }
 
     private fun send() {
@@ -349,6 +372,19 @@ class DapActivity : Activity() {
         withBluetooth { HubController.scope.launch { DapHub.forgetDevice(this@DapActivity) } }
     }
 
+    private fun openVideo(id: String) {
+        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://youtu.be/$id"))) }
+    }
+
+    private fun changeVideo(song: DapHub.SongState) {
+        val items = arrayOf(getString(R.string.dap_pick_result), getString(R.string.dap_paste_link))
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(getString(R.string.dap_paste_title, song.title))
+            .setItems(items) { _, which -> if (which == 0) pickResult(song) else pasteLink(song) }
+            .setNegativeButton(R.string.playlist_cancel, null)
+            .show()
+    }
+
     /** Lists the closest YouTube results for a failed song so the right one can be chosen with a tap. */
     private fun pickResult(song: DapHub.SongState) {
         toast(getString(R.string.dap_pick_searching))
@@ -371,6 +407,7 @@ class DapActivity : Activity() {
                 .setTitle(getString(R.string.dap_paste_title, song.title))
                 .setItems(lines) { _, which ->
                     DapPrefs.setOverride(this@DapActivity, song.key, ranked[which].videoId)
+                    DapPrefs.setLabel(this@DapActivity, ranked[which].videoId, DapResolver.labelOf(ranked[which]))
                     toast(getString(R.string.dap_paste_saved))
                 }
                 .setNegativeButton(R.string.playlist_cancel, null)

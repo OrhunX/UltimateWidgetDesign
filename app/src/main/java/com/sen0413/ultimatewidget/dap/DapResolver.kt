@@ -14,14 +14,21 @@ object DapResolver {
         val lengthUnchecked: Boolean = false,
         /** The user picked this video by hand; the length check after downloading is skipped. */
         val manual: Boolean = false,
+        /** "Title · Channel · m:ss" of the chosen video when known. */
+        val label: String? = null,
     )
+
+    fun labelOf(c: DapMatch.Candidate): String {
+        val len = if (c.durationSec > 0) " · %d:%02d".format(c.durationSec / 60, c.durationSec % 60) else ""
+        return "${c.title} · ${c.artist}$len"
+    }
 
     fun keyOf(entry: PlaylistEntry): String = TrackMatcher.key(entry.title, entry.artist)
 
     suspend fun resolve(context: Context, entry: PlaylistEntry): Resolution {
         val key = keyOf(entry)
-        DapPrefs.override(context, key)?.let { return Resolution(it, "chosen by hand", manual = true) }
-        DapPrefs.resolved(context, key)?.let { return Resolution(it, "found earlier") }
+        DapPrefs.override(context, key)?.let { return Resolution(it, "chosen by hand", manual = true, label = DapPrefs.label(context, it)) }
+        DapPrefs.resolved(context, key)?.let { return Resolution(it, "found earlier", label = DapPrefs.label(context, it)) }
         // Songs imported from YouTube Music already know their video; the length is checked after the download.
         if (YouTubeLink.isVideoId(entry.mediaId)) return Resolution(entry.mediaId, "from the playlist", lengthUnchecked = true)
 
@@ -31,6 +38,8 @@ object DapResolver {
         val choice = DapMatch.choose(wanted, candidates)
         val pick = choice.candidate ?: return Resolution(null, "no safe match: ${choice.reason}")
         DapPrefs.setResolved(context, key, pick.videoId)
-        return Resolution(pick.videoId, "matched \"${pick.title}\"", lengthUnchecked = choice.verdict?.durationVerified != true)
+        val label = labelOf(pick)
+        DapPrefs.setLabel(context, pick.videoId, label)
+        return Resolution(pick.videoId, "matched \"${pick.title}\"", lengthUnchecked = choice.verdict?.durationVerified != true, label = label)
     }
 }

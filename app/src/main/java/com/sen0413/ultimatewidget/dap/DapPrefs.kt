@@ -23,6 +23,7 @@ object DapPrefs {
     private const val KEY_PASS = "pass"
     private const val KEY_WIFI_ONLY = "wifi_only"
     private const val KEY_OVERRIDES = "overrides"
+    private const val KEY_LABELS = "labels"
     private const val KEY_RESOLVED = "resolved"
     private const val KEY_ALIAS = "dap_wifi_key"
 
@@ -99,6 +100,11 @@ object DapPrefs {
     fun resolved(context: Context, key: String): String? = map(context, KEY_RESOLVED)[key]
 
     fun setResolved(context: Context, key: String, videoId: String?) = edit(context, KEY_RESOLVED, key, videoId)
+
+    /** "Title · Channel · m:ss" of a YouTube video we chose, so the list can show what will be downloaded. */
+    fun label(context: Context, videoId: String): String? = map(context, KEY_LABELS)[videoId]
+
+    fun setLabel(context: Context, videoId: String, label: String?) = edit(context, KEY_LABELS, videoId, label)
 
     private fun map(context: Context, name: String): Map<String, String> {
         val raw = prefs(context).getString(name, null) ?: return emptyMap()
