@@ -106,6 +106,30 @@ class DapMatchTest {
     }
 
     @Test
+    fun japaneseTitleMatchesTheOfficialEnglishReleaseAndBeatsAFanUpload() {
+        val wanted = Wanted("ブレインロット", "Tokyo Manaka", 180)
+        val pick = DapMatch.choose(
+            wanted,
+            listOf(
+                video("fan", "(fan) 東京真中 - ブレインロット", "Random Fan", 180),
+                song("official", "Brainrot", "Tokyo Manaka", 181),
+            ),
+        )
+        assertEquals("official", pick.candidate?.videoId)
+        assertTrue(pick.verdict!!.review)
+    }
+
+    @Test
+    fun crossScriptNeedsCloseLengthAndTheRightArtist() {
+        val wanted = Wanted("ブレインロット", "Tokyo Manaka", 180)
+        assertFalse(DapMatch.evaluate(wanted, song("a", "Brainrot", "Tokyo Manaka", 190)).accepted)
+        assertFalse(DapMatch.evaluate(wanted, song("b", "Brainrot", "Someone Else", 180)).accepted)
+        assertFalse(DapMatch.evaluate(wanted, song("c", "Brainrot (Sped Up)", "Tokyo Manaka", 180)).accepted)
+        assertEquals("cjk", DapMatch.scriptOf("ブレインロット"))
+        assertEquals("latin", DapMatch.scriptOf("Brainrot"))
+    }
+
+    @Test
     fun unknownWantedLengthIsAcceptedButNotVerified() {
         val v = DapMatch.evaluate(Wanted("Blue Hours", "Demo Band", 0), song("a", "Blue Hours", "Demo Band", 215))
         assertTrue(v.accepted)

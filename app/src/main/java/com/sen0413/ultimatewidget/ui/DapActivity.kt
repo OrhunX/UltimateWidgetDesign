@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -43,7 +44,9 @@ import com.sen0413.ultimatewidget.ui.kit.row
 import com.sen0413.ultimatewidget.ui.kit.setChipSelected
 import com.sen0413.ultimatewidget.ui.views.AmbientBackgroundView
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The DAP screen: pair the player over Bluetooth, give it the Wi-Fi, choose which playlists it
@@ -312,6 +315,7 @@ class DapActivity : Activity() {
                     add(label(getString(R.string.dap_match_line, s.match), TextRole.CAPTION, Ink.MIST), top = dp(2))
                     add(label("youtu.be/${s.videoId}", TextRole.CAPTION, Ink.MIST), top = dp(1))
                     if (s.manual) add(label(getString(R.string.dap_confirmed), TextRole.CAPTION, Ink.LAVENDER), top = dp(1))
+                    else if (s.review) add(label(getString(R.string.dap_review), TextRole.CAPTION, Ink.EMBER), top = dp(1))
                     else if (s.unchecked) add(label(getString(R.string.dap_unchecked), TextRole.CAPTION, Ink.EMBER), top = dp(1))
                 }
                 if (s.phase != DapHub.Phase.WAITING && s.phase != DapHub.Phase.MATCHING && s.phase != DapHub.Phase.DOWNLOADING) {
@@ -411,23 +415,89 @@ class DapActivity : Activity() {
             val ranked = found.distinctBy { it.videoId }
                 .sortedByDescending { DapMatch.evaluate(wanted, it).score }
                 .take(8)
-            val lines = ranked.map { c ->
-                val len = if (c.durationSec > 0) "%d:%02d".format(c.durationSec / 60, c.durationSec % 60) else "?"
-                val diff = if (song.durationSec > 0 && c.durationSec > 0) " (%+d s)".format(c.durationSec - song.durationSec) else ""
-                "${c.title}\n${c.artist} · $len$diff"
-            }.toTypedArray()
-            AlertDialog.Builder(this@DapActivity, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle(getString(R.string.dap_paste_title, song.title))
-                .setItems(lines) { _, which ->
-                    DapPrefs.setOverride(this@DapActivity, song.key, ranked[which].videoId)
-                    DapPrefs.setLabel(this@DapActivity, ranked[which].videoId, DapResolver.labelOf(ranked[which]))
+            showResultPicker(song, ranked, onFinished)
+        }
+    }
+
+    /** A list of results with their thumbnails; tap to choose, long-press to watch on YouTube. */
+    private fun showResultPicker(song: DapHub.SongState, ranked: List<DapMatch.Candidate>, onFinished: () -> Unit) {
+        var chosen = false
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(getString(R.string.dap_paste_title, song.title))
+            .setView(ScrollView(this).apply { addView(list) })
+            .setNegativeButton(R.string.dap_skip, null)
+            .create()
+        dialog.setOnDismissListener { if (!chosen) onFinished() }
+        for (c in ranked) {
+            val thumb = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(0xFF2A2A33.toInt())
+            }
+            val len = if (c.durationSec > 0) "%d:%02d".format(c.durationSec / 60, c.durationSec % 60) else "?"
+            val diff = if (song.durationSec > 0 && c.durationSec > 0) " (%+d s)".format(c.durationSec - song.durationSec) else ""
+            val kind = getString(if (c.kind == DapMatch.Kind.SONG) R.string.dap_kind_song else R.string.dap_kind_video)
+            val text = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@DapActivity).apply {
+                    this.text = c.title
+                    setTextColor(0xFFFFFFFF.toInt())
+                    textSize = 14f
+                    maxLines = 2
+                })
+                addView(TextView(this@DapActivity).apply {
+                    this.text = "${c.artist}\n$kind · $len$diff"
+                    setTextColor(0xFFB8B8C8.toInt())
+                    textSize = 12f
+                })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+                isClickable = true
+                addView(thumb, LinearLayout.LayoutParams(dp(112), dp(63)))
+                addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+                setOnClickListener {
+                    chosen = true
+                    DapPrefs.setOverride(this@DapActivity, song.key, c.videoId)
+                    DapPrefs.setLabel(this@DapActivity, c.videoId, DapResolver.labelOf(c))
                     toast(getString(R.string.dap_paste_saved))
+                    dialog.dismiss()
                     onFinished()
                 }
-                .setNegativeButton(R.string.dap_skip) { _, _ -> onFinished() }
-                .setOnCancelListener { onFinished() }
-                .show()
+                setOnLongClickListener { openVideo(c.videoId); true }
+            }
+            list.addView(row)
+            HubController.scope.launch {
+                val bmp = loadThumbnail(c.videoId)
+                if (bmp != null) thumb.setImageBitmap(bmp)
+            }
         }
+        list.addView(TextView(this).apply {
+            text = getString(R.string.dap_pick_hint)
+            setTextColor(0xFF8A8A9A.toInt())
+            textSize = 12f
+            setPadding(0, dp(8), 0, 0)
+        })
+        dialog.show()
+    }
+
+    private suspend fun loadThumbnail(videoId: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = java.net.URL("https://i.ytimg.com/vi/$videoId/mqdefault.jpg").openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 6_000
+            conn.readTimeout = 6_000
+            try {
+                if (conn.responseCode != 200) null
+                else conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
     }
 
     /** Goes through every song without a match, one result list after another. */

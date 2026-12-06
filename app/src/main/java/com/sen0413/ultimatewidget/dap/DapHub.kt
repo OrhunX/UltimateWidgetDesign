@@ -56,6 +56,8 @@ object DapHub {
         val manual: Boolean = false,
         /** The video's length could not be compared with the song's before downloading. */
         val unchecked: Boolean = false,
+        /** Titles were in different scripts, so the match rests on artist and length. */
+        val review: Boolean = false,
     )
 
     data class Ui(
@@ -190,7 +192,7 @@ object DapHub {
         val song = _ui.value.songs.firstOrNull { it.key == key } ?: return
         if (song.videoId.isEmpty()) return
         DapPrefs.setOverride(context, key, song.videoId)
-        _ui.update { ui -> ui.copy(songs = ui.songs.map { if (it.key == key) it.copy(manual = true, unchecked = false) else it }) }
+        _ui.update { ui -> ui.copy(songs = ui.songs.map { if (it.key == key) it.copy(manual = true, unchecked = false, review = false) else it }) }
     }
 
     suspend fun updateDownloader(context: Context) {
@@ -237,12 +239,12 @@ object DapHub {
                             return@withPermit
                         }
                         setSong(key) { it.copy(phase = Phase.MATCHING, detail = "finding the exact video") }
-                        val r = DapResolver.resolve(app, entry)
+                        val r = DapResolver.resolve(app, entry, fresh = true)
                         val id = r.videoId
                         if (id == null || !YouTubeLink.isVideoId(id)) {
                             fail(key, r.reason)
                         } else {
-                            setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason, manual = r.manual, unchecked = r.lengthUnchecked && !r.manual) }
+                            setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason, manual = r.manual, unchecked = r.lengthUnchecked && !r.manual, review = r.review && !r.manual) }
                         }
                     }
                 }
@@ -323,7 +325,7 @@ object DapHub {
             fail(key, resolution.reason)
             return
         }
-        setSong(key) { it.copy(videoId = id, match = resolution.label ?: id, manual = resolution.manual) }
+        setSong(key) { it.copy(videoId = id, match = resolution.label ?: id, manual = resolution.manual, review = resolution.review && !resolution.manual) }
         val file = Mp3Fetcher.fileFor(app, id)
         if (!file.exists() || file.length() < 10_000) {
             setSong(key) { it.copy(phase = Phase.DOWNLOADING, detail = "downloading", percent = 0) }

@@ -29,9 +29,16 @@ object YtSearch {
         if (queries.isEmpty()) return@withContext emptyList()
         var reached = false
         val all = ArrayList<DapMatch.Candidate>()
-        for (q in queries) {
-            val songs = search(q, YouTubeLink.SONGS_FILTER, DapMatch.Kind.SONG)
-            val videos = search(q, YouTubeLink.VIDEOS_FILTER, DapMatch.Kind.VIDEO)
+        // A Japanese or Korean title: also ask in that language, so YouTube shows the original titles.
+        val local = when (DapMatch.scriptOf(title)) {
+            "cjk" -> "ja"
+            "hangul" -> "ko"
+            else -> null
+        }
+        val plan = queries.map { it to "en" } + (if (local != null) listOf(queries.last() to local, queries.first() to local) else emptyList())
+        for ((q, hl) in plan.distinct()) {
+            val songs = search(q, YouTubeLink.SONGS_FILTER, DapMatch.Kind.SONG, hl)
+            val videos = search(q, YouTubeLink.VIDEOS_FILTER, DapMatch.Kind.VIDEO, hl)
             if (songs != null || videos != null) reached = true
             all += songs.orEmpty() + videos.orEmpty()
         }
@@ -39,13 +46,13 @@ object YtSearch {
         all.distinctBy { it.videoId + it.kind }
     }
 
-    private fun search(query: String, filter: String, kind: DapMatch.Kind): List<DapMatch.Candidate>? {
+    private fun search(query: String, filter: String, kind: DapMatch.Kind, hl: String = "en"): List<DapMatch.Candidate>? {
         val body = JSONObject()
             .put(
                 "context",
                 JSONObject().put(
                     "client",
-                    JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", YouTubeLink.CLIENT_VERSION).put("hl", "en"),
+                    JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", YouTubeLink.CLIENT_VERSION).put("hl", hl),
                 ),
             )
             .put("query", query)

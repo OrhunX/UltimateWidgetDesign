@@ -33,6 +33,8 @@ object DapMatch {
         val score: Double,
         val reason: String,
         val durationVerified: Boolean,
+        /** Accepted although the titles are written in different scripts (e.g. Japanese vs English). */
+        val review: Boolean = false,
     )
 
     data class Choice(val candidate: Candidate?, val verdict: Verdict?, val reason: String)
@@ -190,6 +192,36 @@ object DapMatch {
         return Regex("(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})").find(t)?.groupValues?.get(1)
     }
 
+    // ------------------------------------------------------------------ scripts
+
+    /** The main writing system of [text]: "latin", "cjk", "hangul", "cyrillic"…; null when it has no letters. */
+    fun scriptOf(text: String): String? {
+        val counts = HashMap<String, Int>()
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (!Character.isLetter(cp)) continue
+            val s = when (val us = Character.UnicodeScript.of(cp)) {
+                Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> "cjk"
+                else -> us.name.lowercase(Locale.ROOT)
+            }
+            counts[s] = (counts[s] ?: 0) + 1
+        }
+        return counts.maxByOrNull { it.value }?.key
+    }
+
+    /** Both have letters and they are written in different systems. */
+    fun differentScripts(a: String, b: String): Boolean {
+        val sa = scriptOf(a) ?: return false
+        val sb = scriptOf(b) ?: return false
+        return sa != sb
+    }
+
+    /** With titles that cannot be compared, the length has to agree this closely. */
+    const val CROSS_SCRIPT_SEC = 4
+    const val CROSS_SCRIPT_BOTH_SEC = 2
+
     // ------------------------------------------------------------------ the decision
 
     fun evaluate(wanted: Wanted, c: Candidate): Verdict {
@@ -220,6 +252,24 @@ object DapMatch {
 
         val titleMin = if (c.kind == Kind.SONG) SONG_TITLE_MIN else VIDEO_TITLE_MIN
         fun reject(reason: String) = Verdict(false, score, reason, diff >= 0)
+
+        // A Japanese title on Spotify and an English one on YouTube cannot be compared letter by letter.
+        // Then the release itself has to vouch for it: an official song/channel (or the artist's own)
+        // with the same version and almost exactly the same length. It is flagged for a look.
+        if (titleSim < titleMin && differentScripts(wanted.title, c.title)) {
+            val trusted = c.kind == Kind.SONG || officialChannel || artistSim >= ARTIST_MIN
+            val artistsOtherScript = artistSim < ARTIST_MIN && differentScripts(wanted.artist, c.artist + " " + c.title)
+            val maxDiff = if (artistSim >= ARTIST_MIN) CROSS_SCRIPT_SEC else CROSS_SCRIPT_BOTH_SEC
+            val ok = trusted &&
+                (artistSim >= ARTIST_MIN || (artistsOtherScript && (c.kind == Kind.SONG || officialChannel))) &&
+                candidateTags == wantedTags && diff in 0..maxDiff
+            if (ok) {
+                val crossScore = 0.85 * 0.5 + max(artistSim, 0.8) * 0.3 + closeness * 0.2 +
+                    (if (c.kind == Kind.SONG) 0.05 else 0.0) + (if (officialChannel) 0.08 else 0.0)
+                return Verdict(true, crossScore, "ok", true, review = true)
+            }
+        }
+
         return when {
             titleSim < titleMin -> reject("title differs: \"${c.title}\"")
             artistSim < ARTIST_MIN -> reject("artist differs: \"${c.artist}\"")

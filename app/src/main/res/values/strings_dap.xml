@@ -47,6 +47,10 @@
     <string name="dap_confirmed">Confirmed by you</string>
     <string name="dap_unchecked">Length could not be checked</string>
     <string name="dap_skip">Skip</string>
+    <string name="dap_review">Titles are in different languages, please check this one</string>
+    <string name="dap_kind_song">song</string>
+    <string name="dap_kind_video">video</string>
+    <string name="dap_pick_hint">Tap to choose · long-press to watch on YouTube</string>
     <string name="dap_fix_failed">Fix failed songs</string>
     <string name="dap_normalize">Even out the volume of songs</string>
     <string name="dap_change">Change</string>
