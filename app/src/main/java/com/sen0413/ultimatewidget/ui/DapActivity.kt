@@ -350,6 +350,9 @@ class DapActivity : Activity() {
                 }
             })
         }
+        if (visible.size > cap) {
+            songsBox.add(label(getString(R.string.dap_more_songs, visible.size - cap), TextRole.CAPTION, Ink.MIST), top = dp(8))
+        }
     }
 
     // ---------------------------------------------------------------- actions
@@ -405,9 +408,6 @@ class DapActivity : Activity() {
     private fun forget() {
         if (DapPrefs.device(this) == null) return
         withBluetooth { HubController.scope.launch { DapHub.forgetDevice(this@DapActivity) } }
-        if (visible.size > cap) {
-            songsBox.add(label(getString(R.string.dap_more_songs, visible.size - cap), TextRole.CAPTION, Ink.MIST), top = dp(8))
-        }
     }
 
     private fun openVideo(id: String) {
