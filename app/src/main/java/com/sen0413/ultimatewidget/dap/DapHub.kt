@@ -141,7 +141,7 @@ object DapHub {
             _ui.update { it.copy(busy = false, message = "Could not connect to ${found.name}.") }
             return false
         }
-        val token = DapProtocol.newToken()
+        val token = DapPrefs.phoneToken(app)
         val ok = l.authenticate(token)
         l.close()
         if (ok) DapPrefs.setDevice(app, DapPrefs.PairedDevice(found.name, found.address, token))

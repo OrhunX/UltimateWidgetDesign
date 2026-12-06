@@ -17,6 +17,7 @@ object DapPrefs {
 
     private const val PREFS = "dap"
     private const val KEY_DEVICE = "device"
+    private const val KEY_PHONE_TOKEN = "phone_token"
     private const val KEY_SELECTED = "selected"
     private const val KEY_SSID = "ssid"
     private const val KEY_PASS = "pass"
@@ -48,6 +49,18 @@ object DapPrefs {
             )
         }
         edit.apply()
+    }
+
+    /**
+     * One token per app install, reused for every pairing attempt. If the player accepted a token but
+     * the answer never reached the phone, the next attempt presents the same token and still works.
+     */
+    fun phoneToken(context: Context): String {
+        val p = prefs(context)
+        p.getString(KEY_PHONE_TOKEN, null)?.takeIf { it.length == 32 }?.let { return it }
+        val fresh = DapProtocol.newToken()
+        p.edit().putString(KEY_PHONE_TOKEN, fresh).apply()
+        return fresh
     }
 
     // ---------------------------------------------------------------- playlists
