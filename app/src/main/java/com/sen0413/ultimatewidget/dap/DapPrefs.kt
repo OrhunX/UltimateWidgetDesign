@@ -137,6 +137,14 @@ object DapPrefs {
 
     fun setSure(context: Context, key: String, sure: Boolean) = edit(context, KEY_SURE, key, if (sure) "1" else null)
 
+    /** Forgets every match, hand-picked choice and note about songs (keeps device, Wi-Fi and options). */
+    fun clearSongChoices(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_OVERRIDES).remove(KEY_RESOLVED).remove(KEY_LABELS)
+            .remove(KEY_SURE).remove(KEY_PAGES)
+            .apply()
+    }
+
     private fun map(context: Context, name: String): Map<String, String> {
         val raw = prefs(context).getString(name, null) ?: return emptyMap()
         return runCatching {

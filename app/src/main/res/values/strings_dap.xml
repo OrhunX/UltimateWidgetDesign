@@ -47,6 +47,14 @@
     <string name="dap_confirmed">Confirmed by you</string>
     <string name="dap_unchecked">Length could not be checked</string>
     <string name="dap_skip">Skip</string>
+    <string name="dap_clear">Delete downloads and choices</string>
+    <string name="dap_clear_first">This deletes the %1$d songs downloaded on this phone and forgets every match, including the ones you picked or confirmed. Playlists, the paired player and Wi-Fi stay.</string>
+    <string name="dap_clear_continue">Continue</string>
+    <string name="dap_clear_sure_title">Are you sure?</string>
+    <string name="dap_clear_second">This cannot be undone. The songs on the player are removed at the next Send to the player.</string>
+    <string name="dap_clear_do">Delete everything</string>
+    <string name="dap_clear_done">Deleted %1$d songs and all choices.</string>
+    <string name="dap_clear_busy">Wait until the current work finishes.</string>
     <string name="dap_stop_review">Stop</string>
     <string name="dap_doubt">Check: %1$s</string>
     <string name="dap_src_niconico">Also search niconico when YouTube has no match</string>

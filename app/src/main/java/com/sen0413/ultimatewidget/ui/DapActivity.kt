@@ -26,6 +26,7 @@ import com.sen0413.ultimatewidget.dap.DapPrefs
 import com.sen0413.ultimatewidget.dap.DapResolver
 import com.sen0413.ultimatewidget.dap.DapSource
 import com.sen0413.ultimatewidget.dap.ExtraSearch
+import com.sen0413.ultimatewidget.dap.Mp3Fetcher
 import com.sen0413.ultimatewidget.dap.YtSearch
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.hub.HubController
@@ -134,6 +135,7 @@ class DapActivity : Activity() {
                 add(label(getString(R.string.dap_options_title), TextRole.HEADING))
                 add(optionRow(getString(R.string.dap_update_first), refreshFirst) { refreshFirst = it }, top = dp(8))
                 add(optionRow(getString(R.string.dap_normalize), DapPrefs.normalize(this@DapActivity)) { DapPrefs.setNormalize(this@DapActivity, it) }, top = dp(8))
+                add(pill(getString(R.string.dap_clear), filled = false) { confirmClear() }, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(12))
                 add(optionRow(getString(R.string.dap_src_niconico), DapPrefs.niconico(this@DapActivity)) { DapPrefs.setNiconico(this@DapActivity, it) }, top = dp(8))
                 add(optionRow(getString(R.string.dap_src_soundcloud), DapPrefs.soundcloud(this@DapActivity)) { DapPrefs.setSoundcloud(this@DapActivity, it) }, top = dp(8))
                 add(optionRow(getString(R.string.dap_wifi_only), DapPrefs.wifiOnly(this@DapActivity)) { DapPrefs.setWifiOnly(this@DapActivity, it) }, top = dp(8))
@@ -430,6 +432,31 @@ class DapActivity : Activity() {
     }
 
     /** Lists the closest YouTube results for a failed song so the right one can be chosen with a tap. */
+    /** Two confirmations: this deletes every download and every hand-picked choice. */
+    private fun confirmClear() {
+        if (DapHub.ui.value.running) {
+            toast(getString(R.string.dap_clear_busy))
+            return
+        }
+        val count = Mp3Fetcher.libraryDir(this).listFiles()?.count { it.name.endsWith(".mp3") } ?: 0
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.dap_clear)
+            .setMessage(getString(R.string.dap_clear_first, count))
+            .setNegativeButton(R.string.playlist_cancel, null)
+            .setPositiveButton(R.string.dap_clear_continue) { _, _ ->
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle(R.string.dap_clear_sure_title)
+                    .setMessage(R.string.dap_clear_second)
+                    .setNegativeButton(R.string.playlist_cancel, null)
+                    .setPositiveButton(R.string.dap_clear_do) { _, _ ->
+                        val n = DapHub.clearLibrary(this)
+                        toast(if (n < 0) getString(R.string.dap_clear_busy) else getString(R.string.dap_clear_done, n))
+                    }
+                    .show()
+            }
+            .show()
+    }
+
     private var picking = false
     private var stopReview = false
 

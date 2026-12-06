@@ -243,6 +243,26 @@ object DapHub {
 
     fun alternativesFor(key: String): List<DapMatch.Candidate>? = alternatives[key]
 
+    /**
+     * Deletes every downloaded song and forgets every match and hand-picked choice. The player drops
+     * its copies at the next successful send, because they are no longer in the list.
+     */
+    fun clearLibrary(context: Context): Int {
+        if (isRunning()) return -1
+        val dir = Mp3Fetcher.libraryDir(context)
+        var removed = 0
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".mp3") && f.delete()) removed++
+        }
+        File(dir, "tmp").deleteRecursively()
+        DapPrefs.clearSongChoices(context)
+        ready.clear()
+        readyIds.clear()
+        alternatives.clear()
+        _ui.update { it.copy(songs = emptyList(), message = "Deleted $removed downloaded songs and all choices.") }
+        return removed
+    }
+
     /** Only finds the video for every song, without downloading, so the matches can be checked first. */
     fun preview(context: Context, refreshPlaylists: Boolean) {
         app = context.applicationContext

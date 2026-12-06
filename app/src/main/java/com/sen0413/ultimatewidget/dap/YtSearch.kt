@@ -19,10 +19,9 @@ object YtSearch {
 
     /** Songs first, then videos; null when YouTube could not be reached at all. */
     suspend fun candidates(title: String, artist: String): List<DapMatch.Candidate>? = withContext(Dispatchers.IO) {
-        val clean = DapMatch.stripFeaturing(title)
         val first = artist.split(",").firstOrNull()?.trim().orEmpty()
-        // All credited artists together, then the lead artist alone: a long artist list can bury the right result.
-        val queries = listOf(listOf(title, artist), listOf(clean, first), listOf(clean))
+        // The title exactly as the playlist has it (feat. included), with all artists, then the lead artist, then alone.
+        val queries = listOf(listOf(title, artist), listOf(title, first), listOf(title))
             .map { parts -> parts.filter { it.isNotBlank() }.joinToString(" ") }
             .filter { it.isNotBlank() }
             .distinct()
@@ -41,6 +40,12 @@ object YtSearch {
             val videos = search(q, YouTubeLink.VIDEOS_FILTER, DapMatch.Kind.VIDEO, hl)
             if (songs != null || videos != null) reached = true
             all += songs.orEmpty() + videos.orEmpty()
+        }
+        // Plain YouTube search, the same results as typing it into YouTube: YouTube Music can miss uploads.
+        for (q in queries.take(2)) {
+            val plain = searchYoutube(q)
+            if (plain != null) reached = true
+            all += plain.orEmpty()
         }
         if (!reached) return@withContext null
         all.distinctBy { it.videoId + it.kind }
@@ -95,6 +100,54 @@ object YtSearch {
             null
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /** youtube.com search (videos only); null when it could not be reached. */
+    private fun searchYoutube(query: String): List<DapMatch.Candidate>? {
+        val body = JSONObject()
+            .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", WEB_VERSION).put("hl", "en")))
+            .put("query", query)
+            .put("params", "EgIQAQ==")
+        val conn = URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").openConnection() as HttpURLConnection
+        return try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 8_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Origin", "https://www.youtube.com")
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (conn.responseCode != 200) return null
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val out = ArrayList<DapMatch.Candidate>()
+            collectVideos(json, out)
+            out.take(12)
+        } catch (t: Throwable) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private const val WEB_VERSION = "2.20241126.01.00"
+
+    private fun collectVideos(node: Any?, out: MutableList<DapMatch.Candidate>) {
+        when (node) {
+            is JSONObject -> {
+                val v = node.optJSONObject("videoRenderer")
+                if (v != null) {
+                    val id = v.optString("videoId").takeIf(YouTubeLink::isVideoId)
+                    val title = runsText(v.optJSONObject("title")?.optJSONArray("runs"))
+                    val channel = runsText(v.optJSONObject("ownerText")?.optJSONArray("runs"))
+                    val len = DapMatch.parseDuration(v.optJSONObject("lengthText")?.optString("simpleText").orEmpty())
+                    if (id != null && title.isNotBlank()) out += DapMatch.Candidate(id, title, channel, len, DapMatch.Kind.VIDEO)
+                    return
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) collectVideos(node.opt(keys.next()), out)
+            }
+            is JSONArray -> for (i in 0 until node.length()) collectVideos(node.opt(i), out)
         }
     }
 
