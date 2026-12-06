@@ -94,6 +94,18 @@ class DapMatchTest {
     }
 
     @Test
+    fun officialChannelBeatsAnUnknownUploader() {
+        val pick = DapMatch.choose(
+            studio,
+            listOf(
+                video("random", "Demo Band - Blue Hours", "Random Uploader", 215),
+                video("topic", "Demo Band - Blue Hours", "Demo Band - Topic", 215),
+            ),
+        )
+        assertEquals("topic", pick.candidate?.videoId)
+    }
+
+    @Test
     fun unknownWantedLengthIsAcceptedButNotVerified() {
         val v = DapMatch.evaluate(Wanted("Blue Hours", "Demo Band", 0), song("a", "Blue Hours", "Demo Band", 215))
         assertTrue(v.accepted)

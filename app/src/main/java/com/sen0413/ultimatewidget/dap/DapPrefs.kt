@@ -21,6 +21,7 @@ object DapPrefs {
     private const val KEY_SELECTED = "selected"
     private const val KEY_SSID = "ssid"
     private const val KEY_PASS = "pass"
+    private const val KEY_NORMALIZE = "normalize"
     private const val KEY_WIFI_ONLY = "wifi_only"
     private const val KEY_OVERRIDES = "overrides"
     private const val KEY_LABELS = "labels"
@@ -81,6 +82,13 @@ object DapPrefs {
 
     fun setWifi(context: Context, ssid: String, pass: String) {
         prefs(context).edit().putString(KEY_SSID, ssid).putString(KEY_PASS, encrypt(pass)).apply()
+    }
+
+    /** Even out the loudness of every downloaded song (on by default). */
+    fun normalize(context: Context): Boolean = prefs(context).getBoolean(KEY_NORMALIZE, true)
+
+    fun setNormalize(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_NORMALIZE, on).apply()
     }
 
     fun wifiOnly(context: Context): Boolean = prefs(context).getBoolean(KEY_WIFI_ONLY, false)

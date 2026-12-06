@@ -95,6 +95,7 @@ object DapMatch {
         return t
     }
 
+    private val OFFICIAL_CHANNEL = Regex("\\b(topic|vevo|official)\\b")
     private val FEAT_BRACKETED = Regex("""\s*[(\[]\s*(?:feat|ft|featuring)\b\.?[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
     private val FEAT_TAIL = Regex("""\s+(?:feat|ft|featuring)\b\.?\s.*$""", RegexOption.IGNORE_CASE)
 
@@ -212,7 +213,10 @@ object DapMatch {
             diff >= 0 -> (1.0 - diff.toDouble() / (limit + 1)).coerceIn(0.0, 1.0)
             else -> 0.5
         }
-        val score = titleSim * 0.5 + artistSim * 0.3 + closeness * 0.2 + if (c.kind == Kind.SONG) 0.05 else 0.0
+        // Auto-generated "Topic" channels, VEVO and official channels carry the real release.
+        val officialChannel = c.kind == Kind.VIDEO && OFFICIAL_CHANNEL.containsMatchIn(c.artist.lowercase())
+        val score = titleSim * 0.5 + artistSim * 0.3 + closeness * 0.2 +
+            (if (c.kind == Kind.SONG) 0.05 else 0.0) + (if (officialChannel) 0.08 else 0.0)
 
         val titleMin = if (c.kind == Kind.SONG) SONG_TITLE_MIN else VIDEO_TITLE_MIN
         fun reject(reason: String) = Verdict(false, score, reason, diff >= 0)

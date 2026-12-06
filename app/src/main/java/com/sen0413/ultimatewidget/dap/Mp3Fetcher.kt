@@ -70,7 +70,8 @@ object Mp3Fetcher {
             request.addOption("-x")
             request.addOption("--audio-format", "mp3")
             request.addOption("--audio-quality", "2")
-            request.addOption("--postprocessor-args", "ffmpeg:-ar 44100 -ac 2")
+            val loudness = if (DapPrefs.normalize(context)) " -af loudnorm=I=-16:TP=-1.5:LRA=11" else ""
+            request.addOption("--postprocessor-args", "ffmpeg:-ar 44100 -ac 2$loudness")
             request.addOption("--no-playlist")
             request.addOption("--no-mtime")
             request.addOption("-o", File(work, "$videoId.%(ext)s").absolutePath)
@@ -89,12 +90,29 @@ object Mp3Fetcher {
                     last = "no audio file was produced"
                 }
             } catch (t: Throwable) {
-                last = t.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(200) ?: t.javaClass.simpleName
+                last = friendly(t.message?.lines()?.lastOrNull { it.isNotBlank() }?.take(200) ?: t.javaClass.simpleName)
                 Log.w(TAG, "download failed: $last")
             }
         }
         clean(work, videoId)
         last
+    }
+
+    /** Names the usual yt-dlp failures in plain words and keeps the original text after it. */
+    private fun friendly(raw: String): String {
+        val m = raw.lowercase()
+        val why = when {
+            "not a bot" in m || "sign in" in m || "confirm you" in m -> "YouTube asked for a sign-in (bot check)"
+            "private video" in m -> "the video is private"
+            "unavailable" in m || "not available" in m -> "the video is unavailable"
+            "429" in m || "too many requests" in m -> "YouTube is limiting this phone (HTTP 429)"
+            "403" in m -> "YouTube refused the download (HTTP 403)"
+            "javascript" in m || "js runtime" in m || "n challenge" in m || "signature" in m ->
+                "YouTube changed; use Update the downloader"
+            "timed out" in m || "network" in m || "unable to download" in m -> "network problem while downloading"
+            else -> null
+        }
+        return if (why == null) raw else "$why · ${raw.take(120)}"
     }
 
     /** Stops a running download (the app's Stop button). */

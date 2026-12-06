@@ -42,7 +42,13 @@
     <string name="dap_check">Check matches first</string>
     <string name="dap_phase_checked">match found</string>
     <string name="dap_match_line">YouTube: %1$s</string>
-    <string name="dap_open_video">Open video</string>
+    <string name="dap_open_video">Open</string>
+    <string name="dap_looks_right">Looks right</string>
+    <string name="dap_confirmed">Confirmed by you</string>
+    <string name="dap_unchecked">Length could not be checked</string>
+    <string name="dap_skip">Skip</string>
+    <string name="dap_fix_failed">Fix failed songs</string>
+    <string name="dap_normalize">Even out the volume of songs</string>
     <string name="dap_change">Change</string>
     <string name="dap_pick_result">Pick from results</string>
     <string name="dap_pick_searching">Searching YouTube…</string>
