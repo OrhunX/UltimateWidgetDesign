@@ -161,6 +161,16 @@ class DapMatchTest {
     }
 
     @Test
+    fun musicVideoOnTheArtistsChannelWithAnIntroIsSure() {
+        assertTrue(DapMatch.evaluate(studio, video("mv", "Demo Band - Blue Hours (Official Video)", "Demo Band", 215 + 12)).sure)
+        val long = DapMatch.evaluate(studio, video("mv2", "Blue Hours", "Demo Band", 215 + 30))
+        assertTrue(long.accepted)
+        assertFalse(long.sure)
+        assertEquals("+30 s longer", long.doubt)
+        assertEquals("not an official upload", DapMatch.evaluate(studio, video("x", "Demo Band - Blue Hours", "Random Uploader", 215)).doubt)
+    }
+
+    @Test
     fun unknownWantedLengthIsAcceptedButNotVerified() {
         val v = DapMatch.evaluate(Wanted("Blue Hours", "Demo Band", 0), song("a", "Blue Hours", "Demo Band", 215))
         assertTrue(v.accepted)

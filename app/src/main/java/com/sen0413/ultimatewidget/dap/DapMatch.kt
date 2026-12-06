@@ -41,6 +41,8 @@ object DapMatch {
         val review: Boolean = false,
         /** So clearly right that nobody needs to look at it (official release, same title, same length). */
         val sure: Boolean = false,
+        /** Why an accepted match is not sure, in a few words ("not an official upload, +25 s"). */
+        val doubt: String = "",
     )
 
     data class Choice(val candidate: Candidate?, val verdict: Verdict?, val reason: String)
@@ -235,6 +237,8 @@ object DapMatch {
     const val CROSS_SCRIPT_SEC = 4
     /** "Sure" matches: the length agrees within this many seconds. */
     const val SURE_SEC = 3
+    const val SURE_SONG_SEC = 5
+    const val SURE_VIDEO_LONGER_SEC = 15
     const val SURE_TITLE = 0.9
     const val CROSS_SCRIPT_BOTH_SEC = 2
 
@@ -282,7 +286,7 @@ object DapMatch {
             if (ok) {
                 val crossScore = 0.85 * 0.5 + max(artistSim, 0.8) * 0.3 + closeness * 0.2 +
                     (if (c.kind == Kind.SONG) 0.05 else 0.0) + (if (officialChannel) 0.08 else 0.0)
-                return Verdict(true, crossScore, "ok", true, review = true)
+                return Verdict(true, crossScore, "ok", true, review = true, doubt = "title in another language")
             }
         }
 
@@ -296,10 +300,24 @@ object DapMatch {
             knownLength && c.durationSec <= 0 -> reject("length unknown: \"${c.title}\"")
             diff > limit -> reject("length differs by ${if (signed >= 0) "+" else "-"}$diff s: \"${c.title}\"")
             else -> {
-                // Official song result, the artist's own channel or a Topic/VEVO channel; same title; same length.
-                val trustedSource = c.kind == Kind.SONG || officialChannel || artistSim >= 1.0
-                val sure = trustedSource && titleSim >= SURE_TITLE && diff in 0..SURE_SEC
-                Verdict(true, score, "ok", diff >= 0, sure = sure)
+                // Sure: an official song result with the same title and length, or the artist's own /
+                // Topic / VEVO channel where a music video may add a short intro or outro.
+                val ownChannel = c.kind == Kind.VIDEO && (officialChannel || artistSim >= 1.0)
+                val lengthOk = when {
+                    diff < 0 -> false
+                    c.kind == Kind.SONG -> diff <= SURE_SONG_SEC
+                    else -> signed in -SURE_SEC..SURE_VIDEO_LONGER_SEC
+                }
+                val sourceOk = (c.kind == Kind.SONG && artistSim >= ARTIST_MIN) || ownChannel
+                val titleOk = titleSim >= SURE_TITLE
+                val sure = sourceOk && titleOk && lengthOk
+                val doubt = if (sure) "" else buildList {
+                    if (!sourceOk) add("not an official upload")
+                    if (!titleOk) add("title slightly different")
+                    if (diff < 0) add("length unknown")
+                    else if (!lengthOk) add(if (signed >= 0) "+$diff s longer" else "$diff s shorter")
+                }.joinToString(", ")
+                Verdict(true, score, "ok", diff >= 0, sure = sure, doubt = doubt)
             }
         }
     }

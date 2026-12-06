@@ -265,7 +265,7 @@ class DapActivity : Activity() {
         checkButton.isEnabled = !locked
         stopButton.visibility = if (ui.running) View.VISIBLE else View.GONE
         checkButton.visibility = if (ui.running) View.GONE else View.VISIBLE
-        fixButton.visibility = if (!ui.running && ui.toCheck > 0) View.VISIBLE else View.GONE
+        fixButton.visibility = if (!ui.running && (ui.toCheck > 0 || picking)) View.VISIBLE else View.GONE
         fixButton.text = getString(R.string.dap_fix_failed, ui.toCheck)
         if (ui.songs != shownSongs || ui.running != shownRunning) {
             shownSongs = ui.songs
@@ -338,6 +338,7 @@ class DapActivity : Activity() {
                     add(label(getString(R.string.dap_match_line, s.match), TextRole.CAPTION, Ink.MIST), top = dp(2))
                     add(label(DapSource.pageUrl(s.videoId).removePrefix("https://"), TextRole.CAPTION, Ink.MIST), top = dp(1))
                     if (s.manual) add(label(getString(R.string.dap_confirmed), TextRole.CAPTION, Ink.LAVENDER), top = dp(1))
+                    else if (s.doubt.isNotEmpty()) add(label(getString(R.string.dap_doubt, s.doubt), TextRole.CAPTION, Ink.EMBER), top = dp(1))
                     else if (s.review) add(label(getString(R.string.dap_review), TextRole.CAPTION, Ink.EMBER), top = dp(1))
                     else if (s.unchecked) add(label(getString(R.string.dap_unchecked), TextRole.CAPTION, Ink.EMBER), top = dp(1))
                 }
@@ -429,12 +430,18 @@ class DapActivity : Activity() {
     }
 
     /** Lists the closest YouTube results for a failed song so the right one can be chosen with a tap. */
+    private var picking = false
+    private var stopReview = false
+
     private fun pickResult(song: DapHub.SongState, onFinished: () -> Unit = {}) {
-        toast(getString(R.string.dap_pick_searching))
+        val cached = DapHub.alternativesFor(song.key)
+        if (cached == null) toast(getString(R.string.dap_pick_searching))
         HubController.scope.launch {
-            val youtube = YtSearch.candidates(song.title, song.artist)
-            val extra = ExtraSearch.candidates(this@DapActivity, song.title, song.artist)
-            val found = if (youtube == null && extra.isEmpty()) null else youtube.orEmpty() + extra
+            val found = cached ?: run {
+                val youtube = YtSearch.candidates(song.title, song.artist)
+                val extra = ExtraSearch.candidates(this@DapActivity, song.title, song.artist)
+                if (youtube == null && extra.isEmpty()) null else youtube.orEmpty() + extra
+            }
             if (found.isNullOrEmpty()) {
                 toast(getString(R.string.dap_pick_none))
                 onFinished()
@@ -456,11 +463,19 @@ class DapActivity : Activity() {
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.dap_paste_title, song.title))
+            .setTitle((if (picking) "${reviewPosition.orEmpty()} · " else "") + getString(R.string.dap_paste_title, song.title))
             .setView(ScrollView(this).apply { addView(list) })
             .setNegativeButton(R.string.dap_skip, null)
+            .apply { if (picking) setNeutralButton(R.string.dap_stop_review) { _, _ -> stopReview = true } }
             .create()
-        dialog.setOnDismissListener { if (!chosen) onFinished() }
+        dialog.setOnDismissListener {
+            if (stopReview) {
+                stopReview = false
+                picking = false
+                fixButton.isEnabled = true
+                fixButton.alpha = 1f
+            } else if (!chosen) onFinished()
+        }
         for (c in ranked) {
             val thumb = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -534,14 +549,30 @@ class DapActivity : Activity() {
 
     /** Goes through every song without a match, one result list after another. */
     private fun fixFailed() {
+        if (picking) return  // a second tap must not start a second queue
         val queue = DapHub.ui.value.songs.filter { it.needsCheck }
             .sortedBy { if (it.phase == DapHub.Phase.FAILED) 0 else 1 }.toMutableList()
+        if (queue.isEmpty()) return
+        picking = true
+        fixButton.isEnabled = false
+        fixButton.alpha = 0.4f
+        val total = queue.size
         fun next() {
-            val song = queue.removeFirstOrNull() ?: return
+            val song = queue.removeFirstOrNull()
+            if (song == null || isFinishing) {
+                picking = false
+                fixButton.isEnabled = true
+                fixButton.alpha = 1f
+                return
+            }
+            reviewPosition = "${total - queue.size} / $total"
             pickResult(song) { next() }
         }
         next()
     }
+
+    /** "12 / 120" while going through the queue, shown in the pick list title. */
+    private var reviewPosition: String? = null
 
     private fun pasteLink(song: DapHub.SongState) {
         val input = EditText(this).apply {

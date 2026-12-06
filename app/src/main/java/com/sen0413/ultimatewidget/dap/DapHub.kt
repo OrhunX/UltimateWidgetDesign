@@ -60,6 +60,7 @@ object DapHub {
         val review: Boolean = false,
         /** Clearly the right video; does not need a look. */
         val sure: Boolean = false,
+        val doubt: String = "",
     ) {
         /** Worth a human look: no match, or a match that is not clearly right. */
         val needsCheck: Boolean
@@ -237,6 +238,11 @@ object DapHub {
 
     @Volatile private var quiet = false
 
+    /** Results seen while checking, per song, so the pick list opens at once. */
+    private val alternatives = ConcurrentHashMap<String, List<DapMatch.Candidate>>()
+
+    fun alternativesFor(key: String): List<DapMatch.Candidate>? = alternatives[key]
+
     /** Only finds the video for every song, without downloading, so the matches can be checked first. */
     fun preview(context: Context, refreshPlaylists: Boolean) {
         app = context.applicationContext
@@ -271,11 +277,12 @@ object DapHub {
                         }
                         setSong(key) { it.copy(phase = Phase.MATCHING, detail = "finding the exact video") }
                         val r = DapResolver.resolve(app, entry, fresh = true)
+                        if (r.alternatives.isNotEmpty()) alternatives[key] = r.alternatives
                         val id = r.videoId
                         if (id == null || !DapSource.isValid(id)) {
                             fail(key, r.reason)
                         } else {
-                            setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason, manual = r.manual, unchecked = r.lengthUnchecked && !r.manual, review = r.review && !r.manual, sure = r.sure) }
+                            setSong(key) { it.copy(phase = Phase.CHECKED, videoId = id, match = r.label ?: id, detail = r.reason, manual = r.manual, unchecked = r.lengthUnchecked && !r.manual, review = r.review && !r.manual, sure = r.sure, doubt = r.doubt) }
                         }
                     }
                 }

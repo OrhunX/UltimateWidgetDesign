@@ -47,6 +47,8 @@
     <string name="dap_confirmed">Confirmed by you</string>
     <string name="dap_unchecked">Length could not be checked</string>
     <string name="dap_skip">Skip</string>
+    <string name="dap_stop_review">Stop</string>
+    <string name="dap_doubt">Check: %1$s</string>
     <string name="dap_src_niconico">Also search niconico when YouTube has no match</string>
     <string name="dap_src_soundcloud">Also search SoundCloud when YouTube has no match</string>
     <string name="dap_review">Titles are in different languages, please check this one</string>

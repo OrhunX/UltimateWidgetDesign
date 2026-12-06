@@ -20,6 +20,10 @@ object DapResolver {
         val review: Boolean = false,
         /** Needs no human check. */
         val sure: Boolean = false,
+        /** Why it is not sure. */
+        val doubt: String = "",
+        /** Every result found while searching, so the pick list can open without searching again. */
+        val alternatives: List<DapMatch.Candidate> = emptyList(),
     )
 
     fun labelOf(c: DapMatch.Candidate): String {
@@ -63,16 +67,19 @@ object DapResolver {
                     found.videoId, "found on ${DapSource.kindOf(found.videoId)?.label}",
                     lengthUnchecked = other.verdict?.durationVerified != true, label = labelOf(found),
                     review = other.verdict?.review == true, sure = false,
+                    doubt = listOf("found on ${DapSource.kindOf(found.videoId)?.label}", other.verdict?.doubt.orEmpty())
+                        .filter { it.isNotBlank() }.joinToString(", "),
+                    alternatives = candidates.orEmpty() + extra,
                 )
             }
             if (candidates == null) return Resolution(null, "YouTube could not be reached")
         }
-        val pick = choice!!.candidate ?: return Resolution(null, "no safe match: ${choice.reason}")
+        val pick = choice!!.candidate ?: return Resolution(null, "no safe match: ${choice.reason}", alternatives = candidates.orEmpty())
         DapPrefs.setResolved(context, key, pick.videoId)
         val label = labelOf(pick)
         DapPrefs.setLabel(context, pick.videoId, label)
         val sure = choice.verdict?.sure == true
         DapPrefs.setSure(context, key, sure)
-        return Resolution(pick.videoId, "matched \"${pick.title}\"", lengthUnchecked = choice.verdict?.durationVerified != true, label = label, review = choice.verdict?.review == true, sure = sure)
+        return Resolution(pick.videoId, "matched \"${pick.title}\"", lengthUnchecked = choice.verdict?.durationVerified != true, label = label, review = choice.verdict?.review == true, sure = sure, doubt = choice.verdict?.doubt.orEmpty(), alternatives = candidates.orEmpty())
     }
 }
