@@ -449,6 +449,39 @@ object DapHub {
         manifestText = DapManifest.build(groups)
     }
 
+    /**
+     * The chosen playlists and the video confirmed for each song, as JSON for the desktop tool.
+     * Null when no playlist is selected. Songs with no video yet are listed under "missing".
+     */
+    fun exportForPc(context: Context): String? {
+        val selected = DapPrefs.selected(context)
+        val playlists = HubController.playlists.playlists.value.filter { it.id in selected }
+        if (playlists.isEmpty()) return null
+        val takenDirs = HashSet<String>()
+        val groups = playlists.map { pl ->
+            val dir = DapManifest.uniqueName(DapManifest.safeName(pl.name), "Playlist ${pl.id}", takenDirs)
+            val takenFiles = HashSet<String>()
+            val seen = HashSet<String>()
+            val songs = ArrayList<DapExport.Song>()
+            val missing = ArrayList<String>()
+            for (e in pl.entries) {
+                val key = DapResolver.keyOf(e)
+                val id = (DapPrefs.override(context, key) ?: DapPrefs.resolved(context, key)
+                    ?: e.mediaId?.takeIf(YouTubeLink::isVideoId))?.takeIf { DapSource.isValid(it) }
+                if (id == null) {
+                    missing += "${e.artist} - ${e.title}"
+                    continue
+                }
+                if (!seen.add(id)) continue
+                val file = DapManifest.uniqueName(DapManifest.safeName("${e.artist} - ${e.title}"), id, takenFiles, ".mp3")
+                val url = DapPrefs.page(context, id) ?: DapSource.downloadUrl(id)
+                songs += DapExport.Song(id, url, file, e.artist, e.title, DapMatch.toSeconds(e.durationMs))
+            }
+            DapExport.Group(dir, pl.name, songs, missing)
+        }
+        return DapExport.build(groups)
+    }
+
     /** Deletes downloaded files that no chosen playlist needs any more. */
     private fun removeUnusedFiles(entries: Map<String, PlaylistEntry>) {
         val wanted = HashSet<String>(readyIds)

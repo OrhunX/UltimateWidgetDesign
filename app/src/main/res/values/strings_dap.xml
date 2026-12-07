@@ -28,6 +28,10 @@
     <string name="dap_options_title">Options</string>
     <string name="dap_update_first">Update imported playlists first</string>
     <string name="dap_wifi_only">Download on Wi-Fi only</string>
+    <string name="dap_export_pc">Export for the PC</string>
+    <string name="dap_export_none">Choose at least one playlist first.</string>
+    <string name="dap_export_done">Saved to %1$s. Copy it to the PC.</string>
+    <string name="dap_export_failed">Could not save the file: %1$s</string>
     <string name="dap_update_downloader">Update the downloader</string>
     <string name="dap_send">Send to the player</string>
     <string name="dap_stop">Stop</string>

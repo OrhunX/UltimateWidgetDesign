@@ -3,10 +3,13 @@ package com.sen0413.ultimatewidget.ui
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -50,6 +53,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * The DAP screen: pair the player over Bluetooth, give it the Wi-Fi, choose which playlists it
@@ -139,6 +143,7 @@ class DapActivity : Activity() {
                 add(optionRow(getString(R.string.dap_src_niconico), DapPrefs.niconico(this@DapActivity)) { DapPrefs.setNiconico(this@DapActivity, it) }, top = dp(8))
                 add(optionRow(getString(R.string.dap_src_soundcloud), DapPrefs.soundcloud(this@DapActivity)) { DapPrefs.setSoundcloud(this@DapActivity, it) }, top = dp(8))
                 add(optionRow(getString(R.string.dap_wifi_only), DapPrefs.wifiOnly(this@DapActivity)) { DapPrefs.setWifiOnly(this@DapActivity, it) }, top = dp(8))
+                add(pill(getString(R.string.dap_export_pc), filled = false) { exportForPc() }, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(12))
                 add(pill(getString(R.string.dap_update_downloader), filled = false) {
                     HubController.scope.launch { DapHub.updateDownloader(this@DapActivity) }
                 }, ViewGroup.LayoutParams.WRAP_CONTENT, top = dp(12))
@@ -651,9 +656,43 @@ class DapActivity : Activity() {
         if (granted) then?.invoke() else toast(getString(R.string.dap_bt_denied))
     }
 
+    /** Writes dap-export.json to the Downloads folder for the desktop tool. */
+    private fun exportForPc() {
+        val json = DapHub.exportForPc(this)
+        if (json == null) {
+            toast(getString(R.string.dap_export_none))
+            return
+        }
+        val where = runCatching {
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = contentResolver
+                // Replace an earlier export instead of piling up "dap-export (1).json" copies.
+                resolver.delete(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf(EXPORT_NAME),
+                )
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, EXPORT_NAME)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("no file")
+                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("cannot write")
+                "Download/$EXPORT_NAME"
+            } else {
+                val file = File(getExternalFilesDir(null), EXPORT_NAME)
+                file.writeBytes(bytes)
+                file.absolutePath
+            }
+        }
+        toast(where.fold({ getString(R.string.dap_export_done, it) }, { getString(R.string.dap_export_failed, it.message ?: "") }))
+    }
+
     private fun toast(text: CharSequence) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private companion object {
         const val REQUEST_BLUETOOTH = 61
+        const val EXPORT_NAME = "dap-export.json"
     }
 }
