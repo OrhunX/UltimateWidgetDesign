@@ -47,11 +47,11 @@ class DapServer(private val provider: Provider) {
         }
         http = server
         port = server.localPort
-        pool.execute { acceptLoop(server) }
+        pool.execute { try { acceptLoop(server) } catch (e: Exception) { /* server closed */ } }
         try {
             val socket = DatagramSocket(null).apply { reuseAddress = true; bind(InetSocketAddress(DapProtocol.DISCOVERY_PORT)) }
             udp = socket
-            pool.execute { discoveryLoop(socket) }
+            pool.execute { try { discoveryLoop(socket) } catch (e: Exception) { /* socket closed */ } }
         } catch (e: IOException) {
             // Discovery is optional: Bluetooth tells the player where we are.
         }
@@ -70,7 +70,9 @@ class DapServer(private val provider: Provider) {
         while (!server.isClosed) {
             val socket = try { server.accept() } catch (e: IOException) { return }
             try {
-                pool.execute { handle(socket) }
+                // A player that gives up mid-download makes the write fail. That is routine, and an exception that
+                // escapes a pool thread would take the whole app down on Android.
+                pool.execute { try { handle(socket) } catch (e: Exception) { runCatching { socket.close() } } }
             } catch (e: Exception) {
                 runCatching { socket.close() }
             }
