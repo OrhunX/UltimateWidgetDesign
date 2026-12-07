@@ -23,6 +23,7 @@ import com.sen0413.ultimatewidget.ui.DapActivity
 class DapService : Service() {
     private var wake: PowerManager.WakeLock? = null
     private var multicast: WifiManager.MulticastLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,12 +50,21 @@ class DapService : Service() {
                 ?.createMulticastLock("dap:discovery")
                 ?.apply { setReferenceCounted(false); acquire() }
         }
+        if (wifiLock == null) {
+            // Without this Android puts Wi-Fi to sleep when the screen is off: slow transfers and dropped connections.
+            @Suppress("DEPRECATION")
+            wifiLock = applicationContext.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "dap:wifi")
+                ?.apply { setReferenceCounted(false); acquire() }
+        }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         runCatching { wake?.takeIf { it.isHeld }?.release() }
         runCatching { multicast?.takeIf { it.isHeld }?.release() }
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        wifiLock = null
         wake = null
         multicast = null
         super.onDestroy()
