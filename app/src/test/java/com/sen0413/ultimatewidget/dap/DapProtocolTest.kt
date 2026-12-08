@@ -70,4 +70,15 @@ class DapProtocolTest {
         assertEquals("192.168.1.20", DapProtocol.pickLocalIp(null, listOf("100.64.0.3", "192.168.1.20")))
         assertNull(DapProtocol.pickLocalIp("192.168.1.5", listOf("127.0.0.1", "fe80::1")))
     }
+
+    @Test
+    fun rangeStartContinuesWhereThePlayerStopped() {
+        assertEquals(0L, DapProtocol.rangeStart(null, 1000))
+        assertEquals(0L, DapProtocol.rangeStart("garbage", 1000))
+        assertEquals(0L, DapProtocol.rangeStart("bytes=0-", 1000))
+        assertEquals(400L, DapProtocol.rangeStart("bytes=400-", 1000))
+        assertEquals(400L, DapProtocol.rangeStart("Bytes=400-899", 1000))
+        assertEquals(DapProtocol.RANGE_UNSATISFIABLE, DapProtocol.rangeStart("bytes=1000-", 1000))
+        assertEquals(0L, DapProtocol.rangeStart("bytes=-500", 1000))
+    }
 }

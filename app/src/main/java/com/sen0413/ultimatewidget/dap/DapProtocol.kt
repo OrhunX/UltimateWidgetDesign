@@ -5,6 +5,23 @@ package com.sen0413.ultimatewidget.dap
  * service, JSON messages, and the ports the phone serves music on. Pure Kotlin, unit-tested.
  */
 object DapProtocol {
+    /** [rangeStart] result for a range that starts beyond the end of the file. */
+    const val RANGE_UNSATISFIABLE = -1L
+
+    /**
+     * Where a download continues: 0 for a whole file (no or unusable Range header), N for "bytes=N-" (or "N-M"),
+     * [RANGE_UNSATISFIABLE] when N is at or past the end. Only the start matters, the rest of the file is sent.
+     */
+    fun rangeStart(header: String?, total: Long): Long {
+        val text = header?.trim()?.lowercase() ?: return 0
+        if (!text.startsWith("bytes=")) return 0
+        val first = text.removePrefix("bytes=").substringBefore(',').trim()
+        val start = first.substringBefore('-').trim().toLongOrNull() ?: return 0
+        if (start < 0) return 0
+        if (start == 0L) return 0
+        return if (start >= total) RANGE_UNSATISFIABLE else start
+    }
+
     const val SERVICE = "d4a50000-6d61-4c9a-8e1f-0a1b2c3d4e5f"
     /** write: {"token":"<32 hex>"} */
     const val PAIR = "d4a50001-6d61-4c9a-8e1f-0a1b2c3d4e5f"

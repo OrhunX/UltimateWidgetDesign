@@ -43,7 +43,7 @@ class DapService : Service() {
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dap:sync")
-                ?.apply { setReferenceCounted(false); acquire(2 * 60 * 60 * 1000L) }
+                ?.apply { setReferenceCounted(false); acquire(4 * 60 * 60 * 1000L) }
         }
         if (multicast == null) {
             multicast = applicationContext.getSystemService(WifiManager::class.java)

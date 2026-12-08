@@ -81,8 +81,9 @@ object DapHub {
         val toCheck: Int get() = songs.count { it.needsCheck }
     }
 
-    private const val DEVICE_WAIT_MS = 20 * 60_000L
+    private const val DEVICE_WAIT_MS = 3 * 60 * 60_000L
     private const val IDLE_LINGER_MS = 3 * 60_000L
+    private const val ERROR_PATIENCE_MS = 12 * 60_000L
 
     private val _ui = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = _ui.asStateFlow()
@@ -560,12 +561,51 @@ object DapHub {
         say("Sending to the player…")
         l.sendCommand(DapProtocol.syncJson(address))
         l.waitFor(20_000) { it.sync == "running" }
-        val done = l.waitFor(DEVICE_WAIT_MS) { it.sync == "done" || it.sync == "error" }
+        // Wait for the player to finish. If Bluetooth drops meanwhile (the player keeps going by itself),
+        // reconnect and ask it again, so progress and the final result are still seen.
+        var current: DapBle.Link = l
+        val deadline = System.currentTimeMillis() + DEVICE_WAIT_MS
+        var done: DapStatus? = null
+        var gaveUp = false
+        var errorSince = 0L
+        while (done == null && System.currentTimeMillis() < deadline) {
+            done = current.waitFor(30_000) { it.sync == "done" }
+            if (done != null) break
+            // The player retries by itself (15 s to 5 min apart) when a copy fails, so keep serving a while.
+            if (current.status.value?.sync == "error") {
+                if (errorSince == 0L) errorSince = System.currentTimeMillis()
+                if (System.currentTimeMillis() - errorSince > ERROR_PATIENCE_MS) { gaveUp = true; break }
+            } else {
+                errorSince = 0L
+            }
+            if (current.connected.value) continue
+            val dev = DapPrefs.device(app) ?: break
+            say("Bluetooth dropped, reconnecting to ${dev.name}…")
+            val fresh = DapBle(app).connect(dev.address)
+            if (fresh == null || !fresh.authenticate(dev.token)) {
+                fresh?.close()
+                delay(10_000)
+                continue
+            }
+            current.close()
+            current = fresh
+            link = fresh
+            statusJob?.cancel()
+            statusJob = scope.launch {
+                launch { fresh.status.collect { s -> _ui.update { it.copy(device = s) } } }
+                launch { fresh.connected.collect { c -> _ui.update { it.copy(deviceLinked = c) } } }
+            }
+            if (fresh.status.value?.sync != "running") {
+                fresh.sendCommand(DapProtocol.syncJson(address))
+                fresh.waitFor(20_000) { it.sync == "running" }
+            }
+            say("Reconnected. Waiting for the player…")
+        }
         say(
             when {
-                done == null -> "The player did not finish in time. It will keep trying while this phone serves."
-                done.sync == "done" -> "Done. The player has ${done.tracks} songs."
-                else -> "The player reported an error while copying."
+                done != null -> "Done. The player has ${done.tracks} songs."
+                gaveUp -> "The player could not copy everything. Run Send to the player again."
+                else -> "The player did not finish in time. It will keep trying while this phone serves."
             },
         )
         // Let a slow player finish its last request before the server goes away.

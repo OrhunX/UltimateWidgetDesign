@@ -97,9 +97,11 @@ class DapServer(private val provider: Provider) {
             s.soTimeout = 30_000
             val reader = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
             val requestLine = reader.readLine() ?: return
+            var rangeHeader: String? = null
             while (true) {
                 val header = reader.readLine() ?: break
                 if (header.isEmpty()) break
+                if (header.startsWith("Range:", ignoreCase = true)) rangeHeader = header.substringAfter(':').trim()
             }
             lastRequestAt = System.currentTimeMillis()
             requests.incrementAndGet()
@@ -129,9 +131,27 @@ class DapServer(private val provider: Provider) {
                     if (file == null || !file.exists()) {
                         send(out, 404, "Not Found", "text/plain", "no such track".toByteArray(), headOnly)
                     } else {
-                        header(out, 200, "OK", "audio/mpeg", file.length())
+                        // A player that lost the connection asks for "bytes=N-" to continue where it stopped.
+                        val total = file.length()
+                        val start = DapProtocol.rangeStart(rangeHeader, total)
+                        if (start == DapProtocol.RANGE_UNSATISFIABLE) {
+                            header(out, 416, "Range Not Satisfiable", "text/plain", 0, "Content-Range: bytes */$total")
+                            out.flush()
+                            return
+                        }
+                        if (start > 0) {
+                            header(out, 206, "Partial Content", "audio/mpeg", total - start, "Content-Range: bytes $start-${total - 1}/$total")
+                        } else {
+                            header(out, 200, "OK", "audio/mpeg", total)
+                        }
                         if (!headOnly) {
                             file.inputStream().use { input ->
+                                var skip = start
+                                while (skip > 0) {
+                                    val n = input.skip(skip)
+                                    if (n <= 0) break
+                                    skip -= n
+                                }
                                 val chunk = ByteArray(16 * 1024)
                                 while (true) {
                                     val n = input.read(chunk)
@@ -148,8 +168,9 @@ class DapServer(private val provider: Provider) {
         }
     }
 
-    private fun header(out: BufferedOutputStream, code: Int, status: String, type: String, length: Long) {
-        val text = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: $length\r\nConnection: close\r\n\r\n"
+    private fun header(out: BufferedOutputStream, code: Int, status: String, type: String, length: Long, extra: String = "") {
+        val more = if (extra.isEmpty()) "" else "$extra\r\n"
+        val text = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: $length\r\n${more}Connection: close\r\n\r\n"
         out.write(text.toByteArray(Charsets.ISO_8859_1))
     }
 
