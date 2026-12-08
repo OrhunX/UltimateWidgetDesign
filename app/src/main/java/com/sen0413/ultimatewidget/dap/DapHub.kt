@@ -551,9 +551,36 @@ object DapHub {
     }
 
     /** All songs are processed: tell the player to download, then keep serving until it is done. */
+    /** Opens a fresh Bluetooth link to the paired player and makes it the current one; null when that fails. */
+    private suspend fun reconnectDevice(): DapBle.Link? {
+        val dev = DapPrefs.device(app) ?: return null
+        val fresh = DapBle(app).connect(dev.address)
+        if (fresh == null || !fresh.authenticate(dev.token)) {
+            fresh?.close()
+            return null
+        }
+        link?.close()
+        link = fresh
+        statusJob?.cancel()
+        statusJob = scope.launch {
+            launch { fresh.status.collect { s -> _ui.update { it.copy(device = s) } } }
+            launch { fresh.connected.collect { c -> _ui.update { it.copy(deviceLinked = c) } } }
+        }
+        return fresh
+    }
+
     private suspend fun finishDeviceSync() {
-        val l = link
         val address = _ui.value.server
+        var l = link
+        // The link was opened before the songs were prepared, which can take hours: it may have dropped since.
+        if (address.isNotEmpty() && DapPrefs.device(app) != null && (l == null || !l.connected.value)) {
+            say("Reconnecting to the player…")
+            for (attempt in 1..3) {
+                l = reconnectDevice()
+                if (l != null) break
+                delay(5_000L * attempt)
+            }
+        }
         if (l == null || !l.connected.value || address.isEmpty()) {
             say(_ui.value.message + " Nothing was sent to a player.")
             return
@@ -579,22 +606,13 @@ object DapHub {
                 errorSince = 0L
             }
             if (current.connected.value) continue
-            val dev = DapPrefs.device(app) ?: break
-            say("Bluetooth dropped, reconnecting to ${dev.name}…")
-            val fresh = DapBle(app).connect(dev.address)
-            if (fresh == null || !fresh.authenticate(dev.token)) {
-                fresh?.close()
+            say("Bluetooth dropped, reconnecting to the player…")
+            val fresh = reconnectDevice()
+            if (fresh == null) {
                 delay(10_000)
                 continue
             }
-            current.close()
             current = fresh
-            link = fresh
-            statusJob?.cancel()
-            statusJob = scope.launch {
-                launch { fresh.status.collect { s -> _ui.update { it.copy(device = s) } } }
-                launch { fresh.connected.collect { c -> _ui.update { it.copy(deviceLinked = c) } } }
-            }
             if (fresh.status.value?.sync != "running") {
                 fresh.sendCommand(DapProtocol.syncJson(address))
                 fresh.waitFor(20_000) { it.sync == "running" }
