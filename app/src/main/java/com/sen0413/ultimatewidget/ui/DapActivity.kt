@@ -24,6 +24,7 @@ import android.widget.Toast
 import com.sen0413.ultimatewidget.R
 import com.sen0413.ultimatewidget.dap.DapBle
 import com.sen0413.ultimatewidget.dap.DapHub
+import com.sen0413.ultimatewidget.dap.DapProtocol
 import com.sen0413.ultimatewidget.dap.DapMatch
 import com.sen0413.ultimatewidget.dap.DapPrefs
 import com.sen0413.ultimatewidget.dap.DapResolver
@@ -33,6 +34,7 @@ import com.sen0413.ultimatewidget.dap.Mp3Fetcher
 import com.sen0413.ultimatewidget.dap.YtSearch
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.hub.HubController
+import com.sen0413.ultimatewidget.ui.kit.ProgressStrip
 import com.sen0413.ultimatewidget.ui.kit.Appearance
 import com.sen0413.ultimatewidget.ui.kit.Ink
 import com.sen0413.ultimatewidget.ui.kit.TextRole
@@ -63,6 +65,10 @@ class DapActivity : Activity() {
     private lateinit var deviceLine: TextView
     private lateinit var messageLine: TextView
     private lateinit var summaryLine: TextView
+    private lateinit var prepText: TextView
+    private lateinit var prepBar: ProgressStrip
+    private lateinit var playerText: TextView
+    private lateinit var playerBar: ProgressStrip
     private lateinit var sendButton: TextView
     private lateinit var checkButton: TextView
     private lateinit var fixButton: TextView
@@ -93,6 +99,10 @@ class DapActivity : Activity() {
         deviceLine = label("", TextRole.BODY, Ink.MIST)
         messageLine = label("", TextRole.BODY, Ink.LAVENDER)
         summaryLine = label("", TextRole.LABEL, Ink.PAPER)
+        prepText = label("", TextRole.CAPTION, Ink.MIST)
+        prepBar = ProgressStrip(this)
+        playerText = label("", TextRole.CAPTION, Ink.MIST)
+        playerBar = ProgressStrip(this)
         ssidInput = input(getString(R.string.dap_wifi_ssid_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
         passInput = input(getString(R.string.dap_wifi_pass_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
         ssidInput.setText(DapPrefs.wifiSsid(this))
@@ -152,6 +162,10 @@ class DapActivity : Activity() {
             add(card {
                 add(messageLine)
                 add(summaryLine, top = dp(6))
+                add(prepText, top = dp(10))
+                add(prepBar, height = dp(8), top = dp(4))
+                add(playerText, top = dp(10))
+                add(playerBar, height = dp(8), top = dp(4))
                 add(row {
                     add(sendButton, ViewGroup.LayoutParams.WRAP_CONTENT)
                     add(stopButton, ViewGroup.LayoutParams.WRAP_CONTENT, start = dp(8))
@@ -265,6 +279,19 @@ class DapActivity : Activity() {
         summaryLine.text = if (ui.songs.isEmpty()) "" else
             getString(R.string.dap_summary, ui.ready, ui.songs.size, ui.failed) + " · " + getString(R.string.dap_to_check_count, ui.toCheck)
         summaryLine.visibility = if (ui.songs.isEmpty()) View.GONE else View.VISIBLE
+        // Progress bars: songs prepared on the phone, and songs copied to the player.
+        val prepDone = ui.ready + ui.failed
+        val showPrep = ui.running && ui.songs.isNotEmpty()
+        prepText.text = getString(R.string.dap_progress_prepared, prepDone, ui.songs.size, DapProtocol.percent(prepDone, ui.songs.size))
+        prepBar.fraction = if (ui.songs.isEmpty()) 0f else prepDone.toFloat() / ui.songs.size
+        for (v in listOf(prepText, prepBar)) v.visibility = if (showPrep) View.VISIBLE else View.GONE
+        val st = ui.device
+        val showPlayer = st != null && ui.deviceLinked && st.total > 0 && (st.sync == "running" || st.sync == "error")
+        if (st != null) {
+            playerText.text = getString(R.string.dap_progress_player, st.done, st.total, DapProtocol.percent(st.done, st.total))
+            playerBar.fraction = if (st.total > 0) st.done.toFloat() / st.total else 0f
+        }
+        for (v in listOf(playerText, playerBar)) v.visibility = if (showPlayer) View.VISIBLE else View.GONE
         val locked = ui.running || ui.busy
         sendButton.alpha = if (locked) 0.4f else 1f
         sendButton.isEnabled = !locked

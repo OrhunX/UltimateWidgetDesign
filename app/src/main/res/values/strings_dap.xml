@@ -37,6 +37,8 @@
     <string name="dap_stop">Stop</string>
     <string name="dap_songs_title">Songs</string>
     <string name="dap_songs_none">Nothing yet. Choose playlists and tap Send to the player.</string>
+    <string name="dap_progress_prepared">Songs prepared on the phone: %1$d of %2$d (%3$d%%)</string>
+    <string name="dap_progress_player">Copied to the player: %1$d of %2$d (%3$d%%)</string>
     <string name="dap_summary">Ready %1$d of %2$d · %3$d failed</string>
     <string name="dap_phase_waiting">waiting</string>
     <string name="dap_phase_matching">finding</string>

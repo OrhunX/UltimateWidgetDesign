@@ -5,6 +5,10 @@ package com.sen0413.ultimatewidget.dap
  * service, JSON messages, and the ports the phone serves music on. Pure Kotlin, unit-tested.
  */
 object DapProtocol {
+    /** Whole percent for "done of total"; 0 when the total is unknown. */
+    fun percent(done: Int, total: Int): Int =
+        if (total <= 0) 0 else (done.coerceIn(0, total) * 100L / total).toInt()
+
     /** [rangeStart] result for a range that starts beyond the end of the file. */
     const val RANGE_UNSATISFIABLE = -1L
 

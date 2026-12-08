@@ -81,4 +81,12 @@ class DapProtocolTest {
         assertEquals(DapProtocol.RANGE_UNSATISFIABLE, DapProtocol.rangeStart("bytes=1000-", 1000))
         assertEquals(0L, DapProtocol.rangeStart("bytes=-500", 1000))
     }
+
+    @Test
+    fun percentIsClampedAndSafe() {
+        assertEquals(0, DapProtocol.percent(0, 0))
+        assertEquals(50, DapProtocol.percent(260, 520))
+        assertEquals(100, DapProtocol.percent(600, 520))
+        assertEquals(0, DapProtocol.percent(-3, 520))
+    }
 }
