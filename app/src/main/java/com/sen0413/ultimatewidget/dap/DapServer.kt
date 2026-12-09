@@ -24,6 +24,8 @@ class DapServer(private val provider: Provider) {
         /** The song list, or null while it is still being prepared (the player then waits and retries). */
         fun manifest(): String?
         fun file(videoId: String): File?
+        /** 120x120 RGB565 cover picture of a song, or null when there is none. */
+        fun cover(videoId: String): File? = null
         fun statusLine(): String
     }
 
@@ -121,6 +123,15 @@ class DapServer(private val provider: Provider) {
                         send(out, 503, "Service Unavailable", "text/plain", "still preparing".toByteArray(), headOnly)
                     } else {
                         send(out, 200, "OK", "text/plain; charset=utf-8", manifest.toByteArray(Charsets.UTF_8), headOnly)
+                    }
+                }
+                path.startsWith("/cover/") && path.endsWith(".rgb") -> {
+                    val id = path.removePrefix("/cover/").removeSuffix(".rgb")
+                    val file = if (DapSource.isValid(id)) provider.cover(id) else null
+                    if (file == null || !file.exists()) {
+                        send(out, 404, "Not Found", "text/plain", "no cover".toByteArray(), headOnly)
+                    } else {
+                        send(out, 200, "OK", "application/octet-stream", file.readBytes(), headOnly)
                     }
                 }
                 path == "/" ->

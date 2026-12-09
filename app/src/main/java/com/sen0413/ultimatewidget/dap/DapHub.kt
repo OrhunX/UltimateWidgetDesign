@@ -106,6 +106,8 @@ object DapHub {
         override fun manifest(): String? = manifestText
         override fun file(videoId: String): File? =
             if (videoId in readyIds) Mp3Fetcher.fileFor(app, videoId) else null
+        override fun cover(videoId: String): File? =
+            if (videoId in readyIds) DapCover.ensure(app, videoId) else null
         override fun statusLine(): String = "DAP phone server: ${readyIds.size} songs ready"
     }
 
@@ -254,6 +256,7 @@ object DapHub {
         var removed = 0
         dir.listFiles()?.forEach { f ->
             if (f.isFile && f.name.endsWith(".mp3") && f.delete()) removed++
+            if (f.isFile && f.name.endsWith(".cov")) f.delete()
         }
         File(dir, "tmp").deleteRecursively()
         DapPrefs.clearSongChoices(context)
@@ -493,6 +496,9 @@ object DapHub {
         }
         Mp3Fetcher.libraryDir(app).listFiles { f -> f.isFile && f.name.endsWith(".mp3") }?.forEach {
             if (it.name.removeSuffix(".mp3") !in wanted) it.delete()
+        }
+        Mp3Fetcher.libraryDir(app).listFiles { f -> f.isFile && f.name.endsWith(".cov") }?.forEach {
+            if (it.name.removeSuffix(".cov") !in wanted) it.delete()
         }
     }
 
