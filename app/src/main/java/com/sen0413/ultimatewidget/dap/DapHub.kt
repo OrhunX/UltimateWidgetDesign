@@ -99,6 +99,8 @@ object DapHub {
     private val readyIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val active: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var manifestText: String? = null
+    /** The playlists in the order the manifest lists them (for their covers). */
+    @Volatile private var manifestPlaylists: List<Playlist> = emptyList()
 
     private class Ready(val videoId: String, val size: Long, val durationSec: Int)
 
@@ -108,6 +110,8 @@ object DapHub {
             if (videoId in readyIds) Mp3Fetcher.fileFor(app, videoId) else null
         override fun cover(videoId: String): File? =
             if (videoId in readyIds) DapCover.ensure(app, videoId) else null
+        override fun playlistCover(index: Int): ByteArray? =
+            manifestPlaylists.getOrNull(index)?.let { DapCover.playlist(app, it) }
         override fun statusLine(): String = "DAP phone server: ${readyIds.size} songs ready"
     }
 
@@ -450,6 +454,7 @@ object DapHub {
             }
             DapManifest.Group(dir, pl.name, items)
         }
+        manifestPlaylists = playlists
         manifestText = DapManifest.build(groups)
     }
 

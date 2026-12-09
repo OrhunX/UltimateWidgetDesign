@@ -26,6 +26,8 @@ class DapServer(private val provider: Provider) {
         fun file(videoId: String): File?
         /** 120x120 RGB565 cover picture of a song, or null when there is none. */
         fun cover(videoId: String): File? = null
+        /** Cover of the n-th playlist of the manifest (0-based) as 120x120 RGB565, or null. */
+        fun playlistCover(index: Int): ByteArray? = null
         fun statusLine(): String
     }
 
@@ -132,6 +134,15 @@ class DapServer(private val provider: Provider) {
                         send(out, 404, "Not Found", "text/plain", "no cover".toByteArray(), headOnly)
                     } else {
                         send(out, 200, "OK", "application/octet-stream", file.readBytes(), headOnly)
+                    }
+                }
+                path.startsWith("/plcover/") && path.endsWith(".rgb") -> {
+                    val index = path.removePrefix("/plcover/").removeSuffix(".rgb").toIntOrNull()
+                    val bytes = index?.let { provider.playlistCover(it) }
+                    if (bytes == null) {
+                        send(out, 404, "Not Found", "text/plain", "no cover".toByteArray(), headOnly)
+                    } else {
+                        send(out, 200, "OK", "application/octet-stream", bytes, headOnly)
                     }
                 }
                 path == "/" ->
