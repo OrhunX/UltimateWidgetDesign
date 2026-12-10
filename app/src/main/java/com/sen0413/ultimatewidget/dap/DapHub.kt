@@ -373,7 +373,7 @@ object DapHub {
             launch { connectDevice() }
             // Each song is downloaded and then converted to MP3 by ffmpeg, which uses one core per song.
             // Two at a time left most of the phone idle; more than four makes YouTube throttle the downloads.
-            val gate = Semaphore(Runtime.getRuntime().availableProcessors().coerceIn(2, 8) / 2 + 1)
+            val gate = Semaphore((Runtime.getRuntime().availableProcessors() / 2 + 1).coerceIn(2, 4))
             for ((key, entry) in entries) {
                 launch { gate.withPermit { processSong(key, entry, playlists) } }
             }
