@@ -371,7 +371,9 @@ object DapHub {
 
         coroutineScope {
             launch { connectDevice() }
-            val gate = Semaphore(2)
+            // Each song is downloaded and then converted to MP3 by ffmpeg, which uses one core per song.
+            // Two at a time left most of the phone idle; more than four makes YouTube throttle the downloads.
+            val gate = Semaphore(Runtime.getRuntime().availableProcessors().coerceIn(2, 8) / 2 + 1)
             for ((key, entry) in entries) {
                 launch { gate.withPermit { processSong(key, entry, playlists) } }
             }
