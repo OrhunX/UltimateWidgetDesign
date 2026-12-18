@@ -64,8 +64,13 @@ object Appearance {
     private const val PREFS = "appearance"
     private const val KEY_GLASS = "glass"
     private const val KEY_BACKDROP = "backdrop"
+    private const val KEY_DEVICE = "device"
 
     var glass: Boolean = false
+        private set
+
+    /** "DAP": the app opens as the DAP player's own screen (see DeviceActivity). */
+    var device: Boolean = false
         private set
 
     /** 0 = colors from the album cover; otherwise the user's own backdrop color. */
@@ -75,6 +80,7 @@ object Appearance {
     fun load(context: Context) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         glass = p.getBoolean(KEY_GLASS, false)
+        device = p.getBoolean(KEY_DEVICE, false)
         backdrop = p.getInt(KEY_BACKDROP, 0)
         Ink.useGlass(glass)
     }
@@ -86,6 +92,11 @@ object Appearance {
 
     fun setGlass(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_GLASS, value).apply()
+        load(context)
+    }
+
+    fun setDevice(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DEVICE, value).apply()
         load(context)
     }
 }

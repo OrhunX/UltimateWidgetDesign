@@ -105,6 +105,13 @@
             android:showWhenLocked="true"
             android:taskAffinity="com.sen0413.ultimatewidget.lockplayer" />
 
+        <!-- The "DAP" look: the app as the DAP player's own screen, with its buttons and wheel -->
+        <activity
+            android:name=".ui.DeviceActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:label="@string/app_name" />
+
         <!-- Send playlists to the DAP music player (Bluetooth pairing, Wi-Fi, downloads) -->
         <activity
             android:name=".ui.DapActivity"

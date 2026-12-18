@@ -214,9 +214,10 @@
 
     <!-- v1.1: look and visualizer -->
     <string name="appearance_title">Appearance</string>
-    <string name="appearance_body">Night is the classic dark look. Glass is frosted and translucent, like iOS.</string>
+    <string name="appearance_body">Night is the classic dark look. Glass is frosted and translucent, like iOS. DAP turns the app into the DAP player\'s own screen, with its buttons and wheel.</string>
     <string name="appearance_night">Night</string>
     <string name="appearance_glass">Glass</string>
+    <string name="appearance_device">DAP</string>
     <string name="theme_glass">Glass</string>
     <string name="sensitivity_title">Visualizer sensitivity</string>
     <string name="sensitivity_body">Higher makes the bars jump more, even with quiet music.</string>

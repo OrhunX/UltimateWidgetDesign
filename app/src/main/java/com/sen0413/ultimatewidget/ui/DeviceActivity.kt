@@ -1,0 +1,432 @@
+package com.sen0413.ultimatewidget.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Base64
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.WindowInsets
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import com.sen0413.ultimatewidget.data.LocalTrack
+import com.sen0413.ultimatewidget.data.Playlist
+import com.sen0413.ultimatewidget.hub.HubController
+import com.sen0413.ultimatewidget.hub.HubState
+import com.sen0413.ultimatewidget.ui.kit.Appearance
+import com.sen0413.ultimatewidget.visualizer.VisualizerEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
+
+/**
+ * The "DAP" appearance: the app looks and works like the DAP music player's own screen.
+ * The player's interface (the same page as its preview, menus, themes, visualizers, games
+ * and the cheat code included) runs in a WebView; the phone feeds it the real library,
+ * playlists, the playing song, its cover and the live spectrum. Buttons and a wheel under
+ * the screen stand in for the device's controls.
+ */
+class DeviceActivity : Activity() {
+    private lateinit var web: WebView
+    private var scope: CoroutineScope? = null
+    private var pageReady = false
+    private var backCallback: OnBackInvokedCallback? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var askedPermissions = false
+
+    /** What the page was last given, in the same order, so its indexes can be played. */
+    private var sentLists: List<Playlist> = emptyList()
+    private var sentLibrary: List<LocalTrack> = emptyList()
+    private var lastState: HubState? = null
+    private var coverKey: Any? = null
+    private var coverSent = false
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Appearance.load(this)
+        drawEdgeToEdge()
+
+        web = WebView(this).apply {
+            setBackgroundColor(BACKGROUND)
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = true
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    pageReady = true
+                    sendEverything()
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView,
+                    filePathCallback: ValueCallback<Array<Uri>>,
+                    fileChooserParams: WebChromeClient.FileChooserParams,
+                ): Boolean {
+                    fileCallback?.onReceiveValue(null)
+                    fileCallback = filePathCallback
+                    val intent = fileChooserParams.createIntent().apply {
+                        if (fileChooserParams.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        }
+                    }
+                    return runCatching { startActivityForResult(intent, REQUEST_FILE) }
+                        .map { true }
+                        .getOrElse {
+                            fileCallback = null
+                            false
+                        }
+                }
+            }
+            addJavascriptInterface(PageBridge(), "Android")
+        }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(BACKGROUND)
+            addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val (top, bottom) = systemBarInsets(insets)
+            view.setPadding(0, top, 0, bottom)
+            insets
+        }
+        setContentView(root)
+        registerBackHandling()
+        web.loadUrl(PAGE)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        HubController.onScreenVisible(true)
+        val s = MainScope()
+        scope = s
+        s.launch { HubController.state.collect { sendState(it) } }
+        s.launch { VisualizerEngine.bars.collect { sendBars(it) } }
+        s.launch { HubController.library.tracks.collect { sendLists() } }
+        s.launch { HubController.playlists.playlists.collect { sendLists() } }
+        s.launch {
+            // Battery level for the status bar; the position keeps the page's clock honest.
+            while (true) {
+                delay(30_000)
+                lastState?.let { sendState(it) }
+            }
+        }
+        askPermissionsOnce()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The look was switched back to Night or Glass in the regular screens.
+        Appearance.load(this)
+        if (!Appearance.device) {
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+            return
+        }
+        HubController.refresh()
+        web.onResume()
+    }
+
+    override fun onPause() {
+        web.onPause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        scope?.cancel()
+        scope = null
+        HubController.onScreenVisible(false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        }
+        web.destroy()
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- page → phone
+
+    /** Called by the page's script (on a background thread). */
+    private inner class PageBridge {
+        @JavascriptInterface
+        fun ready() = runOnUiThread { sendEverything() }
+
+        @JavascriptInterface
+        fun playPause() = runOnUiThread { HubController.scope.launch { HubController.playPause() } }
+
+        @JavascriptInterface
+        fun next() = runOnUiThread { HubController.scope.launch { HubController.next() } }
+
+        @JavascriptInterface
+        fun prev() = runOnUiThread { HubController.scope.launch { HubController.previous() } }
+
+        /** kind "pl": [a] = playlist index, [b] = song index; kind "lib": [a] = song index. */
+        @JavascriptInterface
+        fun play(kind: String, a: Int, b: Int) = runOnUiThread { playFromPage(kind, a, b) }
+
+        /** 0..100, from the wheel on the Now Playing screen. */
+        @JavascriptInterface
+        fun vol(percent: Int) = runOnUiThread {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (percent.coerceIn(0, 100) * max / 100f).roundToInt(), 0)
+        }
+
+        @JavascriptInterface
+        fun tick() = runOnUiThread { web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+
+        /** Opens the regular app screens (Setup lets the user switch the look back). */
+        @JavascriptInterface
+        fun openApp() = runOnUiThread {
+            startActivity(Intent(this@DeviceActivity, MainActivity::class.java).putExtra(MainActivity.EXTRA_CLASSIC, true))
+        }
+    }
+
+    private fun playFromPage(kind: String, a: Int, b: Int) {
+        HubController.scope.launch {
+            when (kind) {
+                "pl" -> sentLists.getOrNull(a)?.let { list ->
+                    if (b in list.entries.indices) HubController.playPlaylist(list, b)
+                }
+                "lib" -> if (a in sentLibrary.indices) HubController.playLibrary(sentLibrary, a)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- phone → page
+
+    private fun sendEverything() {
+        if (!pageReady) return
+        sendLists()
+        coverSent = false
+        (lastState ?: HubController.state.value).let { sendState(it) }
+    }
+
+    private fun sendLists() {
+        if (!pageReady) return
+        val lists = HubController.playlists.playlists.value.filter { it.entries.isNotEmpty() }
+        val library = HubController.library.tracks.value
+        sentLists = lists
+        sentLibrary = library
+        val pls = JSONArray()
+        for (list in lists) {
+            val songs = JSONArray()
+            for (e in list.entries) songs.put(song(e.title, e.artist, e.durationMs))
+            val sources = list.entries.map { it.sourceLabel }.filter { it.isNotBlank() }.distinct()
+            pls.put(JSONObject().apply {
+                put("n", list.name)
+                put("src", sources.take(2).joinToString(" + "))
+                put("tr", songs)
+            })
+        }
+        val lib = JSONArray()
+        for (t in library) lib.put(song(t.title, t.artist, t.durationMs))
+        call("DAPB.lib", JSONObject().put("pls", pls).put("lib", lib).toString())
+    }
+
+    private fun song(title: String, artist: String, durationMs: Long) = JSONObject().apply {
+        put("t", title)
+        put("a", artist)
+        put("d", durationMs / 1000L)
+    }
+
+    private fun sendState(state: HubState) {
+        lastState = state
+        if (!pageReady) return
+        val source = state.current
+        val track = source.track
+
+        // The cover goes first, so the new song arrives with its picture.
+        val key: Any? = track?.art ?: track?.coverRes?.takeIf { it != 0 }
+        if (!coverSent || key != coverKey) {
+            coverSent = true
+            coverKey = key
+            call("DAPB.cover", coverUrl(track?.art, track?.coverRes ?: 0)?.let { JSONObject.quote(it) } ?: "null")
+        }
+
+        val session = state.session
+        val o = JSONObject()
+        o.put("has", track != null)
+        if (track != null) {
+            o.put("t", track.title)
+            o.put("a", track.artist)
+            o.put("d", track.durationMs / 1000.0)
+            o.put("key", "${track.title}|${track.artist}|${track.mediaId ?: track.mediaUri ?: ""}")
+        }
+        o.put("pos", source.positionAt(SystemClock.elapsedRealtime()).coerceAtLeast(0L) / 1000.0)
+        o.put("playing", source.isPlaying)
+        o.put("pl", session?.name ?: source.appLabel)
+        o.put("i", (session?.index ?: state.queueIndex).coerceAtLeast(0))
+        o.put("n", session?.queue?.size ?: state.queue.size)
+        o.put("vol", volumePercent())
+        batteryPercent()?.let { o.put("batt", it) }
+        call("DAPB.state", o.toString())
+    }
+
+    private fun sendBars(bars: FloatArray) {
+        if (!pageReady || bars.isEmpty()) return
+        val text = StringBuilder(bars.size * 3 + 2).append('[')
+        for (i in bars.indices) {
+            if (i > 0) text.append(',')
+            text.append((bars[i].coerceIn(0f, 1f) * 100f).toInt())
+        }
+        text.append(']')
+        call("DAPB.bars", text.toString())
+    }
+
+    private fun call(function: String, argument: String) {
+        // JSON is valid JavaScript except for these two characters inside strings.
+        val safe = argument.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+        web.evaluateJavascript("window.DAPB && $function($safe)", null)
+    }
+
+    private fun coverUrl(art: Bitmap?, coverRes: Int): String? {
+        val bitmap = art ?: coverRes.takeIf { it != 0 }?.let { res ->
+            runCatching {
+                val drawable = getDrawable(res) ?: return@runCatching null
+                Bitmap.createBitmap(COVER_SIZE, COVER_SIZE, Bitmap.Config.ARGB_8888).also {
+                    val canvas = Canvas(it)
+                    drawable.setBounds(0, 0, COVER_SIZE, COVER_SIZE)
+                    drawable.draw(canvas)
+                }
+            }.getOrNull()
+        } ?: return null
+        return runCatching {
+            val small = Bitmap.createScaledBitmap(bitmap, COVER_SIZE, COVER_SIZE, true)
+            val bytes = ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 88, bytes)
+            "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
+    }
+
+    private fun volumePercent(): Int {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
+    }
+
+    private fun batteryPercent(): Int? {
+        val battery = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return null
+        val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return if (level in 0..100) level else null
+    }
+
+    // ---------------------------------------------------------------- permissions and files
+
+    /** The live spectrum needs the microphone permission; the library needs audio access. */
+    private fun askPermissionsOnce() {
+        if (askedPermissions) return
+        askedPermissions = true
+        val wanted = listOf(Manifest.permission.RECORD_AUDIO, HubController.library.permission)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), REQUEST_PERMISSIONS)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        HubController.refresh()
+    }
+
+    @Deprecated("Framework Activity results; this app has no AndroidX activity dependency.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_FILE) return
+        val callback = fileCallback ?: return
+        fileCallback = null
+        val clip = data?.clipData
+        val uris: Array<Uri>? = when {
+            resultCode != RESULT_OK -> null
+            clip != null && clip.itemCount > 0 -> Array(clip.itemCount) { clip.getItemAt(it).uri }
+            else -> WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+        }
+        callback.onReceiveValue(uris)
+    }
+
+    // ---------------------------------------------------------------- back
+
+    private fun registerBackHandling() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback { handleBack() }
+            backCallback = callback
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+        }
+    }
+
+    @Deprecated("Used on Android 12 and older; newer versions use OnBackInvokedCallback.")
+    override fun onBackPressed() {
+        handleBack()
+    }
+
+    /** The back gesture works like the device's Back key; on the home menu it leaves the app. */
+    private fun handleBack() {
+        if (!pageReady) {
+            moveTaskToBack(true)
+            return
+        }
+        web.evaluateJavascript(
+            "(function(){ if (window.DAPB && DAPB.ui && DAPB.ui.closeExtras()) return 'ok'; return window.DAPB ? DAPB.back() : 'exit'; })()",
+        ) { result ->
+            if (result?.contains("exit") == true) moveTaskToBack(true)
+        }
+    }
+
+    // ---------------------------------------------------------------- window
+
+    @Suppress("DEPRECATION") // the pre-Android 11 way to draw behind the system bars
+    private fun drawEdgeToEdge() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun systemBarInsets(insets: WindowInsets): Pair<Int, Int> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            bars.top to bars.bottom
+        } else {
+            insets.systemWindowInsetTop to insets.systemWindowInsetBottom
+        }
+
+    companion object {
+        private const val PAGE = "file:///android_asset/dap/index.html"
+        private const val BACKGROUND = 0xFF07080C.toInt()
+        private const val COVER_SIZE = 160
+        private const val REQUEST_PERMISSIONS = 61
+        private const val REQUEST_FILE = 62
+    }
+}

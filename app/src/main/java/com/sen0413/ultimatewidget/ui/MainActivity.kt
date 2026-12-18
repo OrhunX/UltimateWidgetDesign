@@ -70,6 +70,11 @@ class MainActivity : Activity(), Host {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Appearance.load(this)
+        if (opensAsDevice(intent)) {
+            startActivity(Intent(this, DeviceActivity::class.java))
+            finish()
+            return
+        }
         drawEdgeToEdge()
 
         ambient = AmbientBackgroundView(this)
@@ -104,6 +109,17 @@ class MainActivity : Activity(), Host {
         open(savedInstanceState?.getString(STATE_TAB)?.let { runCatching { Tab.valueOf(it) }.getOrNull() } ?: Tab.PLAYER)
         handleIntent(intent)
     }
+
+    /**
+     * With the DAP look the launcher opens the player's screen instead. Links, widget taps
+     * and the "open the regular app" button on that screen still come here.
+     */
+    private fun opensAsDevice(intent: Intent?): Boolean =
+        Appearance.device &&
+            intent?.getBooleanExtra(EXTRA_CLASSIC, false) != true &&
+            intent?.data == null &&
+            intent?.getStringExtra(EXTRA_TAB) == null &&
+            intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) != true
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -460,6 +476,8 @@ class MainActivity : Activity(), Host {
     companion object {
         const val EXTRA_REQUEST_MIC = "com.sen0413.ultimatewidget.extra.REQUEST_MIC"
         const val EXTRA_TAB = "com.sen0413.ultimatewidget.extra.TAB"
+        /** Opens the regular screens even when the DAP look is chosen. */
+        const val EXTRA_CLASSIC = "com.sen0413.ultimatewidget.extra.CLASSIC"
         private const val STATE_TAB = "tab"
         private const val REQUEST_PERMISSION = 41
         private const val REQUEST_IMAGE = 42

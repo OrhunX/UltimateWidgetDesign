@@ -5,3 +5,8 @@
 -keep class com.yausername.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
+
+# Methods the web pages call (YouTube player, DAP screen) must keep their names.
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

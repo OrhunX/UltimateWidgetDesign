@@ -144,11 +144,14 @@ class SettingsScreen(host: Host) : Screen(host) {
         add(context.label(context.getString(R.string.appearance_body), TextRole.CAPTION, Ink.MIST), top = dp(4))
         val night = context.chip(context.getString(R.string.appearance_night)) { setGlass(false) }
         val glass = context.chip(context.getString(R.string.appearance_glass)) { setGlass(true) }
-        night.setChipSelected(!Appearance.glass)
-        glass.setChipSelected(Appearance.glass)
+        val device = context.chip(context.getString(R.string.appearance_device)) { setDevice() }
+        night.setChipSelected(!Appearance.glass && !Appearance.device)
+        glass.setChipSelected(Appearance.glass && !Appearance.device)
+        device.setChipSelected(Appearance.device)
         add(context.row {
             add(night, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
             add(glass, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), start = dp(8))
+            add(device, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), start = dp(8))
         }, top = dp(12))
 
         add(context.label(context.getString(R.string.backdrop_title), TextRole.HEADING), top = dp(20))
@@ -260,9 +263,19 @@ class SettingsScreen(host: Host) : Screen(host) {
     }
 
     private fun setGlass(glass: Boolean) {
-        if (glass == Appearance.glass) return
+        if (glass == Appearance.glass && !Appearance.device) return
+        Appearance.setDevice(context, false)
         Appearance.setGlass(context, glass)
         (context as? Activity)?.recreate()
+    }
+
+    /** The DAP look: the whole app becomes the player's screen with its buttons and wheel. */
+    private fun setDevice() {
+        Appearance.setDevice(context, true)
+        context.startActivity(
+            Intent(context, DeviceActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
     }
 
     private fun openOverlaySettings() {
