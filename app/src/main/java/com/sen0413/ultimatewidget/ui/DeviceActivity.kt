@@ -30,6 +30,7 @@ import com.sen0413.ultimatewidget.data.LocalTrack
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.hub.HubController
 import com.sen0413.ultimatewidget.hub.HubState
+import com.sen0413.ultimatewidget.hub.SourceKind
 import com.sen0413.ultimatewidget.ui.kit.Appearance
 import com.sen0413.ultimatewidget.visualizer.VisualizerEngine
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,17 @@ class DeviceActivity : Activity() {
     private var lastState: HubState? = null
     private var coverKey: Any? = null
     private var coverSent = false
+
+    /** The record game ("Plak"): what was playing when its song picker opened, to resume on exit. */
+    private class Resume(
+        val playlistId: Long?,
+        val external: Boolean,
+        val mediaUri: String?,
+        val title: String,
+        val artist: String,
+        val positionMs: Long,
+    )
+    private var resume: Resume? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -203,6 +215,44 @@ class DeviceActivity : Activity() {
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, (percent.coerceIn(0, 100) * max / 100f).roundToInt(), 0)
         }
 
+        /** Record game: its song picker opened. Remembers what was playing and pauses it. */
+        @JavascriptInterface
+        fun gameEnter() = runOnUiThread {
+            val st = HubController.state.value
+            val cur = st.current
+            val track = cur.track
+            resume = if (cur.isPlaying && track != null) Resume(
+                playlistId = st.session?.playlistId,
+                external = st.active == SourceKind.EXTERNAL,
+                mediaUri = track.mediaUri,
+                title = track.title,
+                artist = track.artist,
+                positionMs = cur.positionAt(SystemClock.elapsedRealtime()),
+            ) else null
+            if (cur.isPlaying) HubController.scope.launch { HubController.setPlaying(false) }
+        }
+
+        /** Record game: plays the chosen song from the start. */
+        @JavascriptInterface
+        fun gamePlay(kind: String, a: Int, b: Int) = runOnUiThread { playFromPage(kind, a, b) }
+
+        /** Record game: the game ended or was left, so its song stops. */
+        @JavascriptInterface
+        fun gameStop() = runOnUiThread {
+            HubController.scope.launch { if (HubController.state.value.current.isPlaying) HubController.setPlaying(false) }
+        }
+
+        /** Record game: the picker was closed. What played before continues where it was. */
+        @JavascriptInterface
+        fun gameExit() = runOnUiThread {
+            val r = resume
+            resume = null
+            HubController.scope.launch {
+                if (HubController.state.value.current.isPlaying) HubController.setPlaying(false)
+                if (r != null) resumePlayback(r)
+            }
+        }
+
         @JavascriptInterface
         fun tick() = runOnUiThread { web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
@@ -210,6 +260,45 @@ class DeviceActivity : Activity() {
         @JavascriptInterface
         fun openApp() = runOnUiThread {
             startActivity(Intent(this@DeviceActivity, MainActivity::class.java).putExtra(MainActivity.EXTRA_CLASSIC, true))
+        }
+    }
+
+    private suspend fun resumePlayback(r: Resume) {
+        val st = HubController.state.value
+        val now = st.current.track
+        val same = now != null && now.title == r.title && now.artist == r.artist &&
+            (st.active == SourceKind.EXTERNAL) == r.external
+        when {
+            same -> {   // still the same song (the game did not play anything else): just continue
+                HubController.seekTo(r.positionMs)
+                HubController.setPlaying(true)
+            }
+            r.external -> {   // the other app was paused, not replaced: switch back and play
+                if (st.active == SourceKind.LOCAL && st.external != null) HubController.switchSource()
+                HubController.setPlaying(true)
+            }
+            r.playlistId != null -> {
+                val list = HubController.playlists.playlists.value.firstOrNull { it.id == r.playlistId } ?: return
+                val idx = list.entries.indexOfFirst { it.title == r.title && it.artist == r.artist }
+                HubController.playPlaylist(list, idx)
+                waitFor(r)
+                HubController.seekTo(r.positionMs)
+            }
+            else -> {
+                val lib = HubController.library.tracks.value
+                var idx = if (r.mediaUri != null) lib.indexOfFirst { it.uri == r.mediaUri } else -1
+                if (idx < 0) idx = lib.indexOfFirst { it.title == r.title && it.artist == r.artist }
+                if (idx >= 0) HubController.playLibrary(lib, idx, r.positionMs) else HubController.setPlaying(true)
+            }
+        }
+    }
+
+    /** Waits (up to 5 s) until the song to resume is the one playing, so seeking lands on it. */
+    private suspend fun waitFor(r: Resume) {
+        repeat(25) {
+            val t = HubController.state.value.current.track
+            if (t != null && t.title == r.title && HubController.state.value.current.isPlaying) return
+            delay(200)
         }
     }
 

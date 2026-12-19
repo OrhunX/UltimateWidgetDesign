@@ -356,24 +356,25 @@ function sonaScene(f, m, t, s, B, E, BT, R, k) {
   const line = (x0, y0, x1, y1, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
   if (f === 0) {   /* Kinetik: neon ızgara, ufuk güneşi ve ritimle süpüren lazer gösterisi */
     const hy = H * .5, vx = W * .5;
-    glowAt(vx, hy, 70 + B * 50, fxc(1, m * (70 + E * 90) / 255));
-    for (let j = 0; j < 10; j++) { const z = (j / 10 + FXS.grid) % 1, y = hy + (H - hy) * z * z; line(0, y, W, y, 1 + z * 1.4, fxc(0, m * (20 + 120 * z) * (.5 + E * .6) / 255)); }
-    for (let j = -7; j <= 7; j++) line(vx + j * 8, hy, vx + j * 64, H, 1.2, fxc(0, m * (45 + E * 50) / 255));
+    /* her şey müziğe bağlı: sessizde sahne kararır, bas ve vuruşta lazerler parlar */
+    glowAt(vx, hy, 60 + B * 70 + BT * 30, fxc(1, m * Math.min(255, 25 + E * 170 + BT * 60) / 255));
+    for (let j = 0; j < 10; j++) { const z = (j / 10 + FXS.grid) % 1, y = hy + (H - hy) * z * z; line(0, y, W, y, 1 + z * 1.4, fxc(0, m * Math.min(255, (20 + 120 * z) * (.25 + E * 1.1 + BT * .4)) / 255)); }
+    for (let j = -7; j <= 7; j++) line(vx + j * 8, hy, vx + j * 64, H, 1.2, fxc(0, m * (20 + E * 90 + BT * 30) / 255));
     const EX = [0, .5, 1];
     for (let e = 0; e < 3; e++) {
       const ex = W * EX[e], ey = H + 4, base = e === 0 ? -1.0 : e === 2 ? -2.14 : -1.5708;
       const sweep = Math.sin(t * .0016 * (1 + e * .3) + e * 2.1) * (.35 + .3 * E), fan = .14 + .1 * B;
       for (let j = 0; j < 5; j++) {
         const an = base + sweep * (e === 1 ? 1 : -1) + (j - 2) * fan, len = 250, tcol = (j + e) % 3, kk = tcol === 2 ? .6 : 0, ci = tcol === 1 ? 0 : 1;
-        const pw = clamp(.35 + B * .9 + BT * .6 - Math.abs(j - 2) * .08, 0, 1.3);
-        line(ex, ey, ex + Math.cos(an) * len, ey + Math.sin(an) * len, 6 + BT * 6, fxc(ci, m * 18 * pw / 255, kk));
-        line(ex, ey, ex + Math.cos(an) * len, ey + Math.sin(an) * len, 1.2 + BT * 1.2, fxc(ci, m * 115 * pw / 255, Math.max(kk, .5)));
+        const pw = clamp(.05 + B * 1.5 + BT * 1.1 + E * .5 - Math.abs(j - 2) * .08, 0, 1.8);
+        line(ex, ey, ex + Math.cos(an) * len, ey + Math.sin(an) * len, 6 + BT * 8, fxc(ci, m * 22 * pw / 255, kk));
+        line(ex, ey, ex + Math.cos(an) * len, ey + Math.sin(an) * len, 1.2 + BT * 1.6, fxc(ci, m * Math.min(255, 130 * pw) / 255, Math.max(kk, .5)));
       }
-      glowAt(ex, ey - 4, 22 + B * 18, fxc(1, m * Math.min(255, 110 + BT * 120) / 255));
+      glowAt(ex, ey - 4, 18 + B * 26 + BT * 14, fxc(1, m * Math.min(255, 30 + B * 120 + BT * 150) / 255));
     }
-    if (BT > .15) for (let j = 0; j < 9; j++) { const an = .35 + j * .3; line(vx, -6, vx + Math.cos(an) * 220, -6 + Math.sin(an) * 220, 1.3, fxc(0, m * 110 * BT / 255, .6)); }
+    if (BT > .15) for (let j = 0; j < 9; j++) { const an = .35 + j * .3; line(vx, -6, vx + Math.cos(an) * 220, -6 + Math.sin(an) * 220, 1.3 + BT, fxc(0, m * Math.min(255, 170 * BT) / 255, .6)); }
     const sy = hy + (t * .12) % (H - hy);
-    line(0, sy, W, sy, 1.5, fxc(1, m * (50 + E * 70) / 255, .4));
+    line(0, sy, W, sy, 1.5, fxc(1, m * (15 + E * 110) / 255, .4));
   } else if (f === 1) {   /* Sarsıcı: sert eğik çizgiler ve altta/üstte keskin dişli spektrum */
     for (let j = 0; j < 7; j++) { const x = ((j * 70 + t * .22 * (1 + E * 2)) % (W + 220)) - 110; para(x, 0, 14 + B * 22, H, -90, fxc(1, m * (40 + E * 70) / 255)); }
     /* ortada sert köşeli dalga: noktalar bant seviyesiyle yukarı/aşağı fırlar, aralar düz çizgi; gölge, aynalı ince dalga, vuruşta beyaz çekirdek */
@@ -411,6 +412,10 @@ function sonaScene(f, m, t, s, B, E, BT, R, k) {
 function fx(pat, t, sp) {
   const k = sp.fx || 2, R = sp.react ? 1 : 0, s = fdt / 1000;
   const B = R ? bass : .3 + .1 * Math.sin(t * .002), E = R ? energy : .3, BT = R ? beat : 0;
+  const PLAY_ON = P.playing;
+  /* çalıyor mu: 0..1 yumuşak geçiş (müzik durunca efektler söner/durur) */
+  FXS.pl = FXS.pl === undefined ? (PLAY_ON ? 1 : 0) : FXS.pl + ((PLAY_ON ? 1 : 0) - FXS.pl) * (1 - Math.exp(-s * 3));
+  const PL = FXS.pl;
 
   if (pat === 5) {            /* Alev: alttan yükselen kıvılcımlar, yükseklik spektrumdan */
     const P = pool('fire', 0, () => ({}));
@@ -420,8 +425,10 @@ function fx(pat, t, sp) {
       if (Math.random() > .25 + v) continue;
       P.push({ x: (b + Math.random()) * W / NB, y: H + 4, vx: rnd(-8, 8), vy: -(40 + v * 150 + rnd(0, 30)), life: 0, max: rnd(.5, 1.2), r: rnd(1.2, 2.8) });
     }
+    /* parlaklık şarkıyla iner çıkar: sessizde kısık kor, vuruşta parlar */
+    const br = clamp(.15 + E * 1.5 + BT * .8, .1, 1.6);
     const g = ctx.createLinearGradient(0, H - 70, 0, H);
-    g.addColorStop(0, fxc(0, 0)); g.addColorStop(1, fxc(0, .22 + B * .25));
+    g.addColorStop(0, fxc(0, 0)); g.addColorStop(1, fxc(0, Math.min(1, (.16 + B * .3) * br)));
     ctx.fillStyle = g; ctx.fillRect(0, H - 70, W, 70);
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     /* alev dilleri: her band bir dil, boyu o bandın seviyesi */
@@ -436,7 +443,7 @@ function fx(pat, t, sp) {
       }
       ctx.lineTo(W, H); ctx.closePath();
       const gg = ctx.createLinearGradient(0, H - 150, 0, H);
-      gg.addColorStop(0, fxc(0, 0)); gg.addColorStop(.6, pass ? fxc(1, .2, .3) : fxc(0, .2)); gg.addColorStop(1, pass ? fxc(1, .35, .5) : fxc(0, .32));
+      gg.addColorStop(0, fxc(0, 0)); gg.addColorStop(.6, pass ? fxc(1, .2 * br, .3) : fxc(0, .2 * br)); gg.addColorStop(1, pass ? fxc(1, Math.min(1, .35 * br), .5) : fxc(0, Math.min(1, .32 * br)));
       ctx.fillStyle = gg; ctx.fill();
     }
     for (let i = P.length - 1; i >= 0; i--) {
@@ -652,12 +659,14 @@ function fx(pat, t, sp) {
   }
   else if (pat === 21) {      /* Matkap (Teto): yerinde 35° kazar; arkasında tünel, toprak (taşlar, bagetler) sol üste akar, sahne sarsılır */
     /* burgu hızı müziğe bağlı: basla ve vuruşta hızla çıkar, sessizlikte yavaşça düşer */
-    const tgt = clamp(.4 + B * 26 + BT * 14 + E * 8, .4, 24); if (FXS.drV === undefined) FXS.drV = 1;
-    FXS.drV += (tgt - FXS.drV) * (1 - Math.exp(-s * (tgt > FXS.drV ? 14 : 3)));
+    /* müzik çalmıyorken tamamen durur */
+    const tgt = PLAY_ON ? clamp(1 + B * 26 + BT * 14 + E * 8, 0, 24) : 0; if (FXS.drV === undefined) FXS.drV = 0;
+    FXS.drV += (tgt - FXS.drV) * (1 - Math.exp(-s * (tgt > FXS.drV ? 14 : tgt ? 3 : 5))); if (!tgt && FXS.drV < .25) FXS.drV = 0;
     const spd = FXS.drV / 24;
     FXS.drPh = (FXS.drPh || 0) + FXS.drV * s;
-    FXS.dig = (FXS.dig || 0) + (6 + FXS.drV * 3) * s;
-    const L = 118, Rb = 30, an = .6109, ca = .8192, sa = .5736, tq = Math.floor(t / 70), amp = spd * 1.4 + BT * 1.1;
+    FXS.dig = (FXS.dig || 0) + FXS.drV * 3.3 * s;
+    /* sarsıntı yalnızca bas vuruşunda */
+    const L = 118, Rb = 30, an = .6109, ca = .8192, sa = .5736, tq = Math.floor(t / 70), amp = BT * 2.6 * PL;
     const ox = (hh(tq, 91) - .5) * 2 * amp, oy = (hh(tq, 92) - .5) * 2 * amp, bx0 = W * .31 + ox, by0 = H * .44 + oy;
     const WX = (u, v) => bx0 + ca * u - sa * v, WY = (u, v) => by0 + sa * u + ca * v, tx = WX(L, 0), ty = WY(L, 0);
     const poly = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach((v, i) => i ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1])); ctx.closePath(); ctx.fill(); };
@@ -683,7 +692,7 @@ function fx(pat, t, sp) {
     line(WX(4, -tw), WY(4, -tw), WX(-460, -tw), WY(-460, -tw), 2, fxc(0, .75, -.1));
     line(WX(4, tw), WY(4, tw), WX(-460, tw), WY(-460, tw), 2, fxc(0, .75, -.3));
     const P = pool('drill', 0, () => ({}));
-    let spawn = (5 + spd * 50) * k * s;
+    let spawn = spd * 55 * k * s;
     while (spawn > 0) { if (spawn < 1 && Math.random() > spawn) break; spawn--; const d = rnd(-.9, .9) + Math.PI, sp = rnd(40, 190); P.push({ x: tx - ox, y: ty - oy, vx: Math.cos(an + d) * sp, vy: Math.sin(an + d) * sp - 40, life: 0, max: rnd(.5, 1.1), r: rnd(1.5, 3.5), c: 1 + (Math.random() * 3 | 0) }); }
     spawn = spd * spd * 110 * k * s;   /* kıvılcım: hızın karesiyle */
     while (spawn > 0) { if (spawn < 1 && Math.random() > spawn) break; spawn--; const d = rnd(-1.3, 1.3) + Math.PI, sp = rnd(120, 220 + spd * 160); P.push({ x: tx - ox, y: ty - oy, vx: Math.cos(an + d) * sp, vy: Math.sin(an + d) * sp - 30, life: 0, max: rnd(.18, .45), r: 0, c: 5 }); }
@@ -777,24 +786,27 @@ function fx(pat, t, sp) {
     sonaScene(SONA.form, f, t, s, B, E, BT, R, k);
   }
   else if (pat === 20) {      /* Booster: süzülen araba, egzozdan sesle büyüyen alev, hız çizgileri */
-    const spd = 140 + E * 620;
+    /* çalmıyorken düz araba: alev yok, hız çizgileri yavaşlar; çalarken alev müzikle parlar */
+    const spd = (20 + (120 + E * 620) * PL), fl = PL * clamp(.2 + E * 1.3 + B * .5 + BT * .9, 0, 1.7);
     const St = pool('streak', 26 * k, () => ({ x: rnd(0, W + 60), y: rnd(12, H - 12), r: rnd(14, 40), z: rnd(.5, 1.3) }));
     St.forEach((p, i) => {
       p.x -= spd * p.z * s; if (p.x + p.r < 0) { p.x = W + rnd(0, 60); p.y = rnd(12, H - 12); }
-      ctx.fillStyle = fxi(i, St.length, (40 + 50 * p.z) / 255, .5); ctx.fillRect(p.x, p.y, p.r * (.6 + E), 1.2);
+      ctx.fillStyle = fxi(i, St.length, (12 + (28 + 50 * p.z) * PL) / 255, .5); ctx.fillRect(p.x, p.y, p.r * (.6 + E), 1.2);
     });
     const cx = W * .44 + Math.sin(t * .0011) * 6, cy = H * .6 + Math.sin(t * .0023) * 3 - BT * 3;
-    const L = 30 + B * 125 + BT * 40 + 7 * Math.sin(t * .05), ex = CARIMG ? cx - CARIMG.w / 2 + CARIMG.ex - 9 : cx - 50, ey = CARIMG ? cy - CARIMG.h / 2 + CARIMG.ey : cy - 2;
+    const L = (30 + B * 125 + BT * 40 + 7 * Math.sin(t * .05)) * Math.min(1, PL * 1.5), ex = CARIMG ? cx - CARIMG.w / 2 + CARIMG.ex - 9 : cx - 50, ey = CARIMG ? cy - CARIMG.h / 2 + CARIMG.ey : cy - 2;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    for (let j = 0; j < 3; j++) {
+    if (fl > .02) for (let j = 0; j < 3; j++) {
       const wd = [11, 7, 3.5][j], len = L * [1, .75, .45][j];
       ctx.beginPath(); ctx.moveTo(ex, ey - wd); ctx.lineTo(ex - len * .45, ey - wd * .8 + Math.sin(t * .03 + j) * 2); ctx.lineTo(ex - len, ey + Math.sin(t * .04 + j) * 3); ctx.lineTo(ex, ey + wd); ctx.arc(ex, ey, wd, Math.PI / 2, -Math.PI / 2, true); ctx.closePath();
-      ctx.fillStyle = [fxc(1, .43), fxc(0, .67), fxc(0, .9, .75)][j]; ctx.fill();
+      ctx.fillStyle = [fxc(1, Math.min(1, .3 * fl)), fxc(0, Math.min(1, .5 * fl)), fxc(0, Math.min(1, .75 * fl), .75)][j]; ctx.fill();
     }
-    const gg = ctx.createRadialGradient(ex - 6, ey, 0, ex - 6, ey, 22 + B * 30); gg.addColorStop(0, fxc(0, (90 + B * 120) / 255)); gg.addColorStop(1, fxc(0, 0));
-    ctx.fillStyle = gg; ctx.fillRect(ex - 70, ey - 60, 130, 120);
+    if (fl > .02) {   /* nozul parlaması: vuruşta büyür */
+      const gg = ctx.createRadialGradient(ex - 6, ey, 0, ex - 6, ey, 18 + B * 34 + BT * 26); gg.addColorStop(0, fxc(0, Math.min(1, (70 + B * 120 + BT * 90) / 255 * fl))); gg.addColorStop(1, fxc(0, 0));
+      ctx.fillStyle = gg; ctx.fillRect(ex - 80, ey - 70, 150, 140);
+    }
     const Sp = pool('bsp', 0, () => ({}));
-    for (let i = 0; i < (1 + E * 5) * k * (fdt / 16); i++) Sp.push({ x: ex - 4, y: ey + rnd(-5, 5), vx: -(160 + E * 320 + rnd(0, 80)), vy: rnd(-30, 30), life: 0, max: .1 + rnd(0, .35), r: rnd(1, 2.4), c: Math.random() < .5 ? 1 : 0 });
+    for (let i = 0; i < (1 + E * 6 + BT * 4) * PL * k * (fdt / 16); i++) Sp.push({ x: ex - 4, y: ey + rnd(-5, 5), vx: -(160 + E * 320 + rnd(0, 80)), vy: rnd(-30, 30), life: 0, max: .1 + rnd(0, .35), r: rnd(1, 2.4), c: Math.random() < .5 ? 1 : 0 });
     for (let i = Sp.length - 1; i >= 0; i--) {
       const p = Sp[i]; p.life += s; if (p.life > p.max) { Sp.splice(i, 1); continue; }
       p.x += p.vx * s; p.y += p.vy * s; const f = p.life / p.max;
@@ -866,7 +878,7 @@ const S = {   /* ayarlar */
 };
 const CLOCK_STYLES = ['Klasik', 'Dikey', 'Takvim', 'Dijital'], MENU_STYLES = ['Klasik', 'Çapraz', 'Tekerlek'];
 const cur = () => LIVE.tr || (LIVE.data ? IDLE : ((PLS[P.pl] && PLS[P.pl].tr[P.i]) || IDLE));
-function nextTrack(auto) { if (LIVE.on) { if (!auto) { LIVE.label = 'Sonraki'; Bridge('next'); } return; } P.i = (P.i + 1) % PLS[P.pl].tr.length; P.pos = 0; P.chAt = now; trackToast(auto ? 'Şimdi çalıyor' : 'Sonraki'); }
+function nextTrack(auto) { if (LIVE.on) { if (!auto) { LIVE.label = 'Sonraki'; Bridge('next'); } return; } P.i = (P.i + 1) % PLS[P.pl].tr.length; P.pos = 0; P.chAt = now; if (!DJS) trackToast(auto ? 'Şimdi çalıyor' : 'Sonraki'); }
 function prevTrack() { if (LIVE.on) { LIVE.label = 'Önceki'; Bridge('prev'); return; } if (P.pos > 3) { P.pos = 0; return; } P.i = (P.i - 1 + PLS[P.pl].tr.length) % PLS[P.pl].tr.length; P.pos = 0; P.chAt = now; trackToast('Önceki'); }
 
 const coverCache = {};
@@ -929,7 +941,7 @@ const DAPB = {
       LIVE.key = o.key; LIVE.seen = true;
       LIVE.tr = { t: o.t || '?', a: o.a || '', d: Math.max(1, o.d || 0), h: hueOf((o.t || '') + (o.a || '')), img: LIVE.img };
       P.chAt = now;
-      if (!first) trackToast(LIVE.label || 'Şimdi çalıyor');
+      if (!first && !DJS) trackToast(LIVE.label || 'Şimdi çalıyor');
       LIVE.label = null;
     } else {
       const tr = LIVE.tr; tr.t = o.t || tr.t; tr.a = o.a || ''; tr.d = Math.max(1, o.d || 0);
@@ -2149,10 +2161,10 @@ function gBg(c0, c1) { const g = ctx.createLinearGradient(0, 0, W, H); g.addColo
 function gStar(cx, cy, r, rot, c, a = 1) { const p = []; for (let i = 0; i < 10; i++) { const rr = (i & 1) ? r * .42 : r, an = rot + i * .6283 - 1.5708; p.push([cx + Math.cos(an) * rr, cy + Math.sin(an) * rr]); } gPoly(p, c, a); }
 const frnd = (a, b) => a + (b - a) * Math.random();
 
-function Game(game) {
+function Game(game, opt) {
   const g = { game, state: 0, tState: now, score: 0, lives: 0, level: 1, rec: false, shake: 0, sh: [] };
   const shards = (x, y, n, c, sp) => { for (let i = 0; i < n && g.sh.length < 64; i++) { const a = frnd(0, 6.283), v = frnd(sp * .3, sp); g.sh.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - sp * .3, life: 0, max: frnd(.35, .8), c }); } };
-  const over = () => { g.state = 2; g.tState = now; g.rec = g.score > GM_HS[game]; if (g.rec) { GM_HS[game] = g.score; gmSave(); SFX.play('save'); } else SFX.play(g.songDone ? 'ok' : 'err'); };
+  const over = () => { if (game === 3) djStop(); g.state = 2; g.tState = now; g.rec = g.score > GM_HS[game]; if (g.rec) { GM_HS[game] = g.score; gmSave(); SFX.play('save'); } else SFX.play(g.songDone ? 'ok' : 'err'); };
 
   /* ---- 0 Pırasa Kırıcı ---- */
   const ROW = [[232, 82, 152], [57, 197, 187], [120, 222, 210], [255, 150, 196], [30, 150, 150]];
@@ -2537,7 +2549,7 @@ function Game(game) {
   const judge = lane => {
     g.laneT[lane] = now;
     let best = null, bd = 1e9;
-    g.nt.forEach(n => { if (!n.hit && n.lane === lane) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } });
+    g.nt.forEach(n => { if (!n.hit && !n.gone && n.lane === lane) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } });
     let word, pts = 0, ok = best && bd <= WIN;
     if (ok) {
       best.hit = true; best.hitAt = now;
@@ -2550,17 +2562,22 @@ function Game(game) {
     if (g.health <= 0) over();
   };
   const dj = {
-    start() { g.song = P.playing ? cur() : null; g.lastPos = P.pos; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9]; g.vang = 0; g.vspin = 0; },
+    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9]; g.vang = 0; g.vspin = 0; },
     key(k) {
       if (k === 'up' || k === 'prev') { g.vspin = -9; judge(0); }
       else if (k === 'down' || k === 'next') { g.vspin = 9; judge(2); }
       else if (k === 'ok' || k === 'play') judge(1);
     },
     update(dt) {
-      /* oyun o an çalan şarkıyla biter: şarkı değişince ya da başa sarınca puan ekranı; şarkı yoksa 90 sn */
-      const end = g.song ? (cur() !== g.song || (g.lastPos > 5 && P.pos + 3 < g.lastPos)) : now - g.djT0 >= 90000;
-      g.lastPos = P.pos;
-      if (end) { g.songDone = true; over(); return; }
+      /* oyun seçilen şarkıyla biter: şarkı bitince (sonrakine geçince), durunca ya da başa sarınca puan ekranı */
+      if (g.songK === null) {   /* şarkının başlamasını bekle (telefonda birkaç yüz ms sürebilir) */
+        if (P.playing && opt && djStarted(opt.tr, g.playAt)) { g.songK = songKey(); g.song = cur(); g.lastPos = P.pos; }
+        else if (now - g.playAt > 6000) { g.noSong = true; over(); return; }
+      } else {
+        const end = songKey() !== g.songK || !P.playing || (g.lastPos > 5 && P.pos + 3 < g.lastPos);
+        g.lastPos = P.pos;
+        if (end) { g.songDone = true; over(); return; }
+      }
       if (beatHit) {
         if (g.lastBeat) { let iv = now - g.lastBeat; while (iv > 1000) iv /= 2; if (iv >= 280) g.period = g.period * .75 + iv * .25; }
         g.lastBeat = now;
@@ -2568,7 +2585,12 @@ function Game(game) {
       }
       const live = g.lastBeat && now - g.lastBeat < 2500;
       if (!live) g.period += (545 - g.period) * Math.min(1, dt);
-      while (g.genT <= now + DJT) {
+      /* nota yalnızca müzik duyulurken gelir; sessizlik başlayınca yoldaki notalar cezasız söner */
+      const audible = P.playing && g.songK !== null && (energy > .3 || (g.lastBeat && now - g.lastBeat < 1500 && energy > .06));
+      g.quietT = (!P.playing || energy < .045) ? g.quietT + dt : 0;
+      if (g.quietT > .3) g.nt.forEach(n => { if (!n.hit && !n.gone && n.t - now > 200) n.gone = now; });
+      if (!audible) g.genT = Math.max(g.genT, now + DJT + 1);
+      else while (g.genT <= now + DJT) {
         if (g.nt.length < 40) g.nt.push({ t: g.genT, lane: pickLane(), hit: false });
         let stp = 1;
         if (live && energy > .55 && Math.random() < .3) stp = .5; else if (!live && Math.random() < .2) stp = 2;
@@ -2576,10 +2598,11 @@ function Game(game) {
       }
       for (let i = g.nt.length - 1; i >= 0; i--) {
         const n = g.nt[i];
-        if (n.hit && now > n.t + 120) g.nt.splice(i, 1);
+        if (n.gone) { if (now - n.gone > 260) g.nt.splice(i, 1); }
+        else if (n.hit && now > n.t + 120) g.nt.splice(i, 1);
         else if (!n.hit && now > n.t + WIN) { g.nt.splice(i, 1); g.combo = 0; g.health -= .06; g.pop = { s: 'KAÇTI', t: now, lane: n.lane, c: [150, 150, 160] }; if (g.health <= 0) { over(); return; } }
       }
-      g.vspin *= Math.exp(-dt * 4); g.vang += dt * (1.6 + g.vspin);
+      g.vspin *= Math.exp(-dt * 4); g.vang += dt * ((P.playing ? 1.4 + energy * 3 : .15) + g.vspin);
     },
     icon(lane, x, y, r, c, a) {
       if (lane === 1) { gCirc(x, y, r * .45, c, a); return; }
@@ -2590,16 +2613,28 @@ function Game(game) {
     },
     draw(ox, oy) {
       gBg([18, 12, 40], [4, 4, 14]);
-      for (let b = 0; b < 16; b++) { const h = lev[b * 4] * 70; gRect(6 + b * 3.5, H - h, 2.5, h, LC[b % 3], .27); gRect(W - 9 - b * 3.5, H - h, 2.5, h, LC[(b + 1) % 3], .27); }
-      if (beat > .2) gGlow(160, HITY, 150, LPURP, beat * .16);
+      /* sahne: köşelerden müzikle parlayan lazerler, vuruşta ekran hafifçe aydınlanır */
+      const pw = clamp(bass * 1.3 + beat * .9 + energy * .3, 0, 1.6);
+      if (pw > .03) for (let e = 0; e < 2; e++) {
+        const sx = e ? W + 4 : -4, sg = e ? -1 : 1;
+        for (let j = 0; j < 4; j++) {
+          const an = (e ? -2.2 : -.94) + sg * (Math.sin(now * .0013 * (1 + j * .2) + j * 1.3 + e * 2) * .35 + (j - 1.5) * .16);
+          gLine(sx, H + 4, sx + Math.cos(an) * 320, H + 4 + Math.sin(an) * 320, 1.4 + beat * 2.2, LC[(j + e) % 3], Math.min(.5, .2 * pw));
+        }
+        gGlow(sx, H, 26 + bass * 30, LC[e ? 2 : 0], Math.min(.6, .3 * pw));
+      }
+      if (beat > .1) gRect(0, 0, W, H, LPURP, beat * .07);
+      for (let b = 0; b < 16; b++) { const v = lev[b * 4], h = v * 110; gRect(6 + b * 3.5, H - h, 2.5, h, LC[b % 3], .2 + v * .55); gRect(W - 9 - b * 3.5, H - h, 2.5, h, LC[(b + 1) % 3], .2 + v * .55); }
+      if (beat > .1) gGlow(160, HITY, 120 + beat * 90, LPURP, beat * .32);
       const vx = 160 + ox, vy = 262 + oy;
       gCirc(vx, vy, 96, [14, 14, 18]);
+      gRing(vx, vy, 96, 2, LC[(now / 4000 | 0) % 3], .15 + energy * .5);
       for (let r = 0; r < 7; r++) gRing(vx, vy, 40 + r * 8, 1, [60, 60, 70], .47);
-      gCirc(vx, vy, 30, LC[(now / 4000 | 0) % 3]); gCirc(vx, vy, 3, GB);
+      gCirc(vx, vy, 30 + bass * 6, LC[(now / 4000 | 0) % 3]); gCirc(vx, vy, 3, GB);
       for (let q = 0; q < 2; q++) { const a = g.vang + q * Math.PI; gLine(vx + Math.cos(a) * 34, vy + Math.sin(a) * 34, vx + Math.cos(a) * 92, vy + Math.sin(a) * 92, 2, GW, .24); }
       for (let l = 0; l < 3; l++) {
         const x = LX[l] + ox, fl = clamp(1 - (now - g.laneT[l]) / 180, 0, 1);
-        const gr = ctx.createLinearGradient(0, TOPY, 0, HITY); gr.addColorStop(0, gc(LC[l], .04)); gr.addColorStop(1, gc(LC[l], (45 + fl * 90) / 255));
+        const gr = ctx.createLinearGradient(0, TOPY, 0, HITY); gr.addColorStop(0, gc(LC[l], .04)); gr.addColorStop(1, gc(LC[l], Math.min(1, (35 + bass * 70 + fl * 90) / 255)));
         ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(x - 20, TOPY + oy); ctx.lineTo(x + 20, TOPY + oy); ctx.lineTo(x + 25, HITY + 12 + oy); ctx.lineTo(x - 25, HITY + 12 + oy); ctx.closePath(); ctx.fill();
         gLine(x - 20, TOPY + oy, x - 25, HITY + 12 + oy, 1, LC[l], .27); gLine(x + 20, TOPY + oy, x + 25, HITY + 12 + oy, 1, LC[l], .27);
         gRing(x, HITY + oy, 13 + fl * 3, 2.5, glp(LC[l], GW, fl * .6), .9);
@@ -2610,6 +2645,7 @@ function Game(game) {
         const rem = (n.t - now) / DJT, y = HITY - rem * (HITY - TOPY) + oy, x = LX[n.lane] + ox, l = n.lane;
         if (y < TOPY - 10) return;
         if (n.hit) { const f = clamp((now - n.t) / 120 + .3, 0, 1); gRing(x, HITY + oy, 14 + f * 16, 2, LC[l], 1 - f); return; }
+        if (n.gone) { const f = clamp((now - n.gone) / 260, 0, 1); gCirc(x, y, 12 * (1 - f * .6), LC[l], .6 * (1 - f)); return; }
         gGlow(x, y, 18, LC[l], .35); gCirc(x, y, 12, LC[l]); gCirc(x, y, 9, gsc(LC[l], .5)); dj.icon(l, x, y, 15, GW, 1);
       });
       if (g.pop && now - g.pop.t < 600) { const f = (now - g.pop.t) / 600; T(g.pop.s, LX[g.pop.lane], HITY - 26 - f * 14, { f: FA, size: 13, al: 'center', sk: .15, c: gc(g.pop.c, 1 - f), stroke: 2, sc: '#000' }); }
@@ -2619,9 +2655,9 @@ function Game(game) {
         T(g.combo + ' KOMBO', 304, 60, { f: FA, size: 15, al: 'right', sk: .15, c: 'rgba(255,255,255,.9)' });
         const m = 1 + (g.combo > 30 ? 3 : g.combo / 10 | 0); if (m > 1) T('x' + m, 304, 80, { f: FA, size: 18, al: 'right', sk: .15, c: gc(LRED, .9) });
       }
-      const fr = g.song ? clamp(P.pos / g.song.d, 0, 1) : clamp((now - g.djT0) / 90000, 0, 1);
+      const fr = g.song ? clamp(P.pos / g.song.d, 0, 1) : 0;
       gRect(0, 19, W, 2, GW, .12); gRect(0, 19, W * fr, 2, LPURP, .9);
-      T(g.song ? g.song.t : 'Şarkı yok · 90 sn', 160, 232, { size: 10, al: 'center', it: true, c: 'rgba(255,255,255,.55)', max: 200 });
+      T(opt ? opt.tr.t : '', 160, 232, { size: 10, al: 'center', it: true, c: 'rgba(255,255,255,.55)', max: 200 });
       const live = g.lastBeat && now - g.lastBeat < 2500;
       T(Math.round(60000 / g.period) + ' BPM' + (live ? '' : ' (sabit)'), 304, 40, { size: 10, al: 'right', it: true, c: live ? gc(LC[0], .8) : 'rgba(140,140,150,.8)' });
     },
@@ -2859,12 +2895,13 @@ function Game(game) {
   };
 
   const M = [pong, snake, star, dj, rl][game];
-  const begin = () => { g.state = 1; g.tState = now; g.score = 0; g.shake = 0; g.rec = false; g.sh = []; M.start(); SFX.play('ok'); };
+  const begin = () => { g.state = 1; g.tState = now; g.score = 0; g.shake = 0; g.rec = false; g.sh = []; M.start(); SFX.play('ok'); if (game === 3 && opt) { djPlay(opt.pl, opt.i); g.playAt = now; } };
   const s = { isGame: true, sel: 0, g };
+  if (game === 3) s.onLeave = djStop;   /* oyundan çıkınca şarkı da durur */
   M.start();   /* hazır ekranında arka planda oyun alanı görünsün */
   s.capture = k => {
     if (!['up', 'down', 'ok', 'play', 'next', 'prev'].includes(k)) return false;
-    if (g.state !== 1) { if (k === 'play') return false; if (k === 'ok' && (g.state === 0 || now - g.tState > 700)) begin(); return true; }
+    if (g.state !== 1) { if (k === 'play') return game === 3;   /* Plak: oyun dışında da müzik oyunun elinde */ if (k === 'ok' && (g.state === 0 || now - g.tState > 700)) begin(); return true; }
     M.key(k); return true;
   };
   s.input = () => {};
@@ -2889,21 +2926,40 @@ function Game(game) {
       if (g.state === 0) {
         GM_HOW[game].forEach((l, i) => T(l, 20, 136 + i * 16, { size: 11, it: true, c: 'rgba(255,255,255,.86)', max: 290 }));
         T('REKOR ' + GM_HS[game], 20, 198, { f: FA, size: 14, sk: .15, c: theme.acc });
+        if (game === 3 && opt) T('♪ ' + opt.tr.t + (opt.tr.a ? ' · ' + opt.tr.a : ''), 20, 216, { size: 11, it: true, c: acc2(.9), max: 280 });
         T('TAMAM: BAŞLA', 300, 198, { f: FA, size: 14, al: 'right', sk: .15, c: `rgba(255,255,255,${.63 + .35 * Math.sin(now * .007)})` });
       } else {
         T(String(g.score), 20, 160, { f: FA, size: 44, sk: .2, c: '#fff', stroke: 4, sc: theme.ink });
         if (g.rec) T('YENİ REKOR!', 22, 182, { f: FA, size: 16, sk: .15, c: theme.acc });
         else T('REKOR ' + GM_HS[game], 22, 182, { f: FA, size: 14, sk: .15, c: acc2(.86) });
-        if (game === 3) T((g.songDone ? 'ŞARKI BİTTİ' : 'CAN BİTTİ') + ' · EN UZUN KOMBO ' + g.maxCombo, 22, 200, { size: 11, it: true, c: 'rgba(255,255,255,.8)' });
+        if (game === 3) T((g.noSong ? 'ŞARKI BAŞLAMADI' : g.songDone ? 'ŞARKI BİTTİ' : 'CAN BİTTİ') + ' · EN UZUN KOMBO ' + g.maxCombo, 22, 200, { size: 11, it: true, c: 'rgba(255,255,255,.8)' });
         if (now - g.tState > 700) T('TAMAM: TEKRAR', 300, 222, { f: FA, size: 14, al: 'right', sk: .15, c: `rgba(255,255,255,${.63 + .35 * Math.sin(now * .007)})` });
       }
     }
-    hint(g.state === 1 ? 'GERİ: ÇIK' : 'GERİ: OYUNLAR');
+    hint(g.state === 1 ? 'GERİ: ÇIK' : game === 3 ? 'GERİ: ŞARKILAR' : 'GERİ: OYUNLAR');
   };
   return s;
 }
+/* ---- Plak (DJ Sona) şarkı seçimi: girince çalan şarkı durur, seçilen şarkıyla oyun başlar, çıkınca eski şarkı kaldığı yerden devam eder ---- */
+let DJS = null;
+const songKey = () => LIVE.on ? 'k:' + (LIVE.key || '') : P.pl + ':' + P.i;
+const djStarted = (tr, at) => !LIVE.on ? cur() === tr : (cur().t === tr.t || (DJS && LIVE.key !== DJS.k0) || (now - at > 700 && LIVE.posNow() < 3));
+function djEnter() { DJS = { was: P.playing, pl: P.pl, i: P.i, pos: P.pos, k0: LIVE.key }; if (LIVE.on) Bridge('gameEnter'); P.playing = false; }
+function djPlay(pl, i) { if (LIVE.on) { const tr = PLS[pl] && PLS[pl].tr[i]; if (DJS) DJS.k0 = LIVE.key; if (tr && tr.go) Bridge('gamePlay', tr.go[0], tr.go[1], tr.go[2]); return; } P.pl = pl; P.i = i; P.pos = 0; P.playing = true; P.chAt = now; }
+function djStop() { if (LIVE.on) Bridge('gameStop'); P.playing = false; }
+function djExit() { const r = DJS; DJS = null; if (LIVE.on) { Bridge('gameExit'); return; } if (!r || !r.was) return; P.pl = r.pl; P.i = r.i; P.pos = r.pos; P.playing = true; }
+function DjPick() {
+  djEnter();
+  const s = List('Plak', 'ÇALMA LİSTESİ SEÇ', () => PLS.map(p => ({ a: p.n, b: p.tr.length + ' şarkı' })), i => { if (PLS[i].tr.length) go(DjSongs(i)); }, { hint: 'BAS: SEÇ   GERİ: OYUNLAR' });
+  s.onLeave = djExit;
+  return s;
+}
+function DjSongs(pi) {
+  const pl = PLS[pi];
+  return List(pl.n, 'ŞARKI SEÇ · OYUN BAŞLASIN', () => pl.tr.map(x => ({ a: x.t, b: x.a, r: fmt(x.d) })), i => go(Game(3, { pl: pi, i, tr: pl.tr[i] })), { hint: 'BAS: OYNA   GERİ: LİSTELER' });
+}
 function Games() {
-  return List('Oyunlar', 'Hile modu · ' + GM_NAME.length + ' oyun', () => GM_NAME.map((n, i) => ({ a: n, b: GM_WHO[i] + ' · rekor ' + GM_HS[i] })), i => go(Game(i)), { hint: 'BAS: OYNA   GERİ: DÖN' });
+  return List('Oyunlar', 'Hile modu · ' + GM_NAME.length + ' oyun', () => GM_NAME.map((n, i) => ({ a: n, b: GM_WHO[i] + ' · rekor ' + GM_HS[i] })), i => go(i === 3 ? DjPick() : Game(i)), { hint: 'BAS: OYNA   GERİ: DÖN' });
 }
 
 /* ---- hile modu: Kasane Teto temasında ana menüde Geri 5 sn → Konami kodu ---- */
