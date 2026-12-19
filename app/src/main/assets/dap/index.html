@@ -40,6 +40,8 @@
     border: 1px solid #555; display: grid; place-items: center; font: 600 13px "Barlow Condensed", sans-serif-condensed, sans-serif;
     letter-spacing: .5px; color: #8b95ab; pointer-events: none; }
   #wheel.down .cap { background: #3e4250; color: #fff; }
+  #wheel.hit .ring { border-color: #fff; }
+  #wheel.hitok .cap { background: #ff3246; color: #fff; }
   .btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; flex: 1; }
   button { font: 600 16px "Barlow Condensed", sans-serif-condensed, sans-serif; letter-spacing: .5px;
     background: linear-gradient(#343842, #24272e); color: #dfe4ee; border: 1px solid #4a4e58; border-radius: 10px;
@@ -660,13 +662,18 @@ function fx(pat, t, sp) {
   else if (pat === 21) {      /* Matkap (Teto): yerinde 35° kazar; arkasında tünel, toprak (taşlar, bagetler) sol üste akar, sahne sarsılır */
     /* burgu hızı müziğe bağlı: basla ve vuruşta hızla çıkar, sessizlikte yavaşça düşer */
     /* müzik çalmıyorken tamamen durur */
-    const tgt = PLAY_ON ? clamp(1 + B * 26 + BT * 14 + E * 8, 0, 24) : 0; if (FXS.drV === undefined) FXS.drV = 0;
-    FXS.drV += (tgt - FXS.drV) * (1 - Math.exp(-s * (tgt > FXS.drV ? 14 : tgt ? 3 : 5))); if (!tgt && FXS.drV < .25) FXS.drV = 0;
+    /* kick: basın kendi ortalamasına göre ani yükselişi; hız, sarsıntı ve toprağın parlaklığı buna bağlı */
+    if (FXS.bAvg === undefined) FXS.bAvg = B;
+    FXS.bAvg += (B - FXS.bAvg) * (1 - Math.exp(-s * 2));
+    const kick = PLAY_ON ? Math.max(0, B - FXS.bAvg * 1.08 - .02) : 0;
+    const tgt = PLAY_ON ? clamp(2 + B * 9 + kick * 40 + BT * 8 + E * 3, 0, 24) : 0; if (FXS.drV === undefined) FXS.drV = 0;
+    FXS.drV += (tgt - FXS.drV) * (1 - Math.exp(-s * (tgt > FXS.drV ? 14 : tgt ? 6 : 5))); if (!tgt && FXS.drV < .25) FXS.drV = 0;
+    const dirtL = Math.min(.55, (E * .35 + kick * 1.6 + BT * .35) * PL);   /* toprak sesle parlar */
     const spd = FXS.drV / 24;
     FXS.drPh = (FXS.drPh || 0) + FXS.drV * s;
     FXS.dig = (FXS.dig || 0) + FXS.drV * 3.3 * s;
-    /* sarsıntı yalnızca bas vuruşunda */
-    const L = 118, Rb = 30, an = .6109, ca = .8192, sa = .5736, tq = Math.floor(t / 70), amp = BT * 2.6 * PL;
+    /* sarsıntı yalnızca bas vuruşunda (kick ya da algılanan vuruş) */
+    const L = 118, Rb = 30, an = .6109, ca = .8192, sa = .5736, tq = Math.floor(t / 70), amp = (kick > .03 || BT > .2) ? clamp(kick * 14 + BT * 2.5, 0, 5) * PL : 0;
     const ox = (hh(tq, 91) - .5) * 2 * amp, oy = (hh(tq, 92) - .5) * 2 * amp, bx0 = W * .31 + ox, by0 = H * .44 + oy;
     const WX = (u, v) => bx0 + ca * u - sa * v, WY = (u, v) => by0 + sa * u + ca * v, tx = WX(L, 0), ty = WY(L, 0);
     const poly = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach((v, i) => i ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1])); ctx.closePath(); ctx.fill(); };
@@ -677,7 +684,7 @@ function fx(pat, t, sp) {
       if (i < ns) {
         const r = 2.5 + hh(i, 3) * 5, rot = hh(i, 4) * 6.28, pt = [];
         for (let q = 0; q < 6; q++) { const rr = r * (.65 + .35 * hh(i * 6 + q, 5)), a2 = rot + q * 1.0472; pt.push([x + Math.cos(a2) * rr, y + Math.sin(a2) * rr]); }
-        poly(pt, fxc(hh(i, 6) > .5 ? 0 : 1, .78, -.55 + hh(i, 7) * .7)); line(pt[0][0], pt[0][1], pt[1][0], pt[1][1], 1, fxc(0, .35, .3));
+        poly(pt, fxc(hh(i, 6) > .5 ? 0 : 1, .78, Math.min(.6, -.55 + hh(i, 7) * .7 + dirtL))); line(pt[0][0], pt[0][1], pt[1][0], pt[1][1], 1, fxc(0, .35, .3));
       } else {
         ctx.save(); ctx.translate(x, y); ctx.rotate(hh(i, 8) * Math.PI); ctx.globalAlpha *= .92;
         ctx.fillStyle = 'rgb(150,92,40)'; ctx.beginPath(); ctx.ellipse(0, 0, 17, 5.2, 0, 0, 7); ctx.fill();
@@ -688,7 +695,7 @@ function fx(pat, t, sp) {
     }
     const tw = Rb * 1.08;
     poly([[WX(4, -tw), WY(4, -tw)], [WX(-460, -tw), WY(-460, -tw)], [WX(-460, tw), WY(-460, tw)], [WX(4, tw), WY(4, tw)]], 'rgba(0,0,0,.6)');
-    for (let q = 0; q < 20; q++) { const u = -((q * 23 + FXS.dig) % 460); line(WX(u, -tw * .8), WY(u, -tw * .8), WX(u - 6, tw * .8), WY(u - 6, tw * .8), 1, fxc(0, .31, -.2)); }
+    for (let q = 0; q < 20; q++) { const u = -((q * 23 + FXS.dig) % 460); line(WX(u, -tw * .8), WY(u, -tw * .8), WX(u - 6, tw * .8), WY(u - 6, tw * .8), 1, fxc(0, Math.min(1, .25 + dirtL * 1.2), -.2 + dirtL * .6)); }
     line(WX(4, -tw), WY(4, -tw), WX(-460, -tw), WY(-460, -tw), 2, fxc(0, .75, -.1));
     line(WX(4, tw), WY(4, tw), WX(-460, tw), WY(-460, tw), 2, fxc(0, .75, -.3));
     const P = pool('drill', 0, () => ({}));
@@ -2547,7 +2554,7 @@ function Game(game, opt) {
     return l;
   };
   const judge = lane => {
-    g.laneT[lane] = now;
+    g.laneT[lane] = now; g.actL = lane; g.actT = now;
     let best = null, bd = 1e9;
     g.nt.forEach(n => { if (!n.hit && !n.gone && n.lane === lane) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } });
     let word, pts = 0, ok = best && bd <= WIN;
@@ -2562,7 +2569,7 @@ function Game(game, opt) {
     if (g.health <= 0) over();
   };
   const dj = {
-    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9]; g.vang = 0; g.vspin = 0; },
+    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9]; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; },
     key(k) {
       if (k === 'up' || k === 'prev') { g.vspin = -9; judge(0); }
       else if (k === 'down' || k === 'next') { g.vspin = 9; judge(2); }
@@ -2624,13 +2631,16 @@ function Game(game, opt) {
         gGlow(sx, H, 26 + bass * 30, LC[e ? 2 : 0], Math.min(.6, .3 * pw));
       }
       if (beat > .1) gRect(0, 0, W, H, LPURP, beat * .07);
-      for (let b = 0; b < 16; b++) { const v = lev[b * 4], h = v * 110; gRect(6 + b * 3.5, H - h, 2.5, h, LC[b % 3], .2 + v * .55); gRect(W - 9 - b * 3.5, H - h, 2.5, h, LC[(b + 1) % 3], .2 + v * .55); }
+      /* son hareketin rengi (sol: mavi, bas: kırmızı, sağ: mor): spektrum ve plak anında o renge döner, basınca parlar */
+      const AC = g.actL >= 0 ? LC[g.actL] : LC[(now / 4000 | 0) % 3], ak = clamp(1 - (now - g.actT) / 300, 0, 1);
+      for (let b = 0; b < 16; b++) { const v = lev[b * 4], h = v * 110 + ak * 14, a = Math.min(1, .2 + v * .55 + ak * .35); gRect(6 + b * 3.5, H - h, 2.5, h, AC, a); gRect(W - 9 - b * 3.5, H - h, 2.5, h, AC, a); }
       if (beat > .1) gGlow(160, HITY, 120 + beat * 90, LPURP, beat * .32);
       const vx = 160 + ox, vy = 262 + oy;
       gCirc(vx, vy, 96, [14, 14, 18]);
-      gRing(vx, vy, 96, 2, LC[(now / 4000 | 0) % 3], .15 + energy * .5);
+      if (ak > 0) gGlow(vx, vy - 60, 90 + ak * 40, AC, ak * .45);
+      gRing(vx, vy, 96, 2 + ak * 2, AC, Math.min(1, .15 + energy * .5 + ak * .5));
       for (let r = 0; r < 7; r++) gRing(vx, vy, 40 + r * 8, 1, [60, 60, 70], .47);
-      gCirc(vx, vy, 30 + bass * 6, LC[(now / 4000 | 0) % 3]); gCirc(vx, vy, 3, GB);
+      gCirc(vx, vy, 30 + bass * 6 + ak * 6, glp(AC, GW, ak * .35)); gCirc(vx, vy, 3, GB);
       for (let q = 0; q < 2; q++) { const a = g.vang + q * Math.PI; gLine(vx + Math.cos(a) * 34, vy + Math.sin(a) * 34, vx + Math.cos(a) * 92, vy + Math.sin(a) * 92, 2, GW, .24); }
       for (let l = 0; l < 3; l++) {
         const x = LX[l] + ox, fl = clamp(1 - (now - g.laneT[l]) / 180, 0, 1);
@@ -3119,29 +3129,41 @@ const tick = () => Bridge('tick');
 let screenOff = false;
 const offEl = document.getElementById('off');
 function press(k) { if (screenOff) return; tick(); key(k); }
-/* Teker: parmakla çevir; her 24 derecede bir adım. Çevirmeden dokunmak = tekere basmak. */
+/* Teker: parmakla çevir; her 24 derecede bir adım. Çevirmeden dokunmak = tekere basmak.
+   Oyun oynarken: ortadaki BAS'a dokunur dokunmaz vurur; çevirince küçük bir hareket (9°) hemen bir adım sayılır,
+   aynı yönde sürdürmek için 45° daha gerekir, yön değiştirmek hemen yeni adımdır. Her adımda titreşim ve teker parlar. */
 (() => {
-  const el = document.getElementById('wheel'), ring = el.querySelector('.ring'), STEP = Math.PI * 24 / 180;
-  let rot = 0, id = null, cx = 0, cy = 0, last = 0, acc = 0, moved = false, t0 = 0;
+  const el = document.getElementById('wheel'), ring = el.querySelector('.ring'), STEP = Math.PI * 24 / 180, FLICK = Math.PI * 9 / 180, AGAIN = Math.PI * 45 / 180;
+  let rot = 0, id = null, cx = 0, cy = 0, last = 0, acc = 0, moved = false, t0 = 0, capOk = false, dir = 0, ht = 0;
   const ang = e => Math.atan2(e.clientY - cy, e.clientX - cx);
+  const inGame = () => !!(scr && scr.isGame && scr.g && scr.g.state === 1 && !modal);
+  const flash = c => { el.classList.add(c); clearTimeout(ht); ht = setTimeout(() => el.classList.remove('hit', 'hitok'), 110); };
   el.addEventListener('pointerdown', e => {
     e.preventDefault(); SFX.init();
     const r = el.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2;
-    id = e.pointerId; el.setPointerCapture(id); last = ang(e); acc = 0; moved = false; t0 = performance.now();
+    id = e.pointerId; el.setPointerCapture(id); last = ang(e); acc = 0; moved = false; t0 = performance.now(); dir = 0;
+    capOk = inGame() && Math.hypot(e.clientX - cx, e.clientY - cy) < r.width * .2;
+    if (capOk) { press('ok'); flash('hitok'); }
     el.classList.add('down');
   });
   el.addEventListener('pointermove', e => {
-    if (e.pointerId !== id) return;
+    if (e.pointerId !== id || capOk) return;
     const a = ang(e); let d = a - last; last = a;
     if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI;
-    acc += d;
     rot += d * 180 / Math.PI; ring.style.transform = `rotate(${rot}deg)`;
+    if (inGame()) {
+      acc += d;
+      const sg = Math.sign(acc), need = sg === dir ? AGAIN : FLICK;
+      if (sg && Math.abs(acc) >= need) { moved = true; dir = sg; acc = 0; press(sg > 0 ? 'down' : 'up'); flash('hit'); }
+      return;
+    }
+    acc += d;
     while (Math.abs(acc) >= STEP) { moved = true; const cw = acc > 0; acc -= cw ? STEP : -STEP; press(cw ? 'down' : 'up'); }
   });
   const end = e => {
     if (e.pointerId !== id) return;
     id = null; el.classList.remove('down');
-    if (!moved && e.type === 'pointerup' && performance.now() - t0 < 600) press('ok');
+    if (!moved && !capOk && e.type === 'pointerup' && performance.now() - t0 < 600) press('ok');
   };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 })();
