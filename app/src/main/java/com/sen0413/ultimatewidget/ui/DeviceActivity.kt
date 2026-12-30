@@ -248,6 +248,12 @@ class DeviceActivity : Activity() {
             }
         }
 
+        /** Seeking with the wheel while PLAY is held: the phone's player jumps there. */
+        @JavascriptInterface
+        fun seek(ms: Int) = runOnUiThread {
+            HubController.scope.launch { HubController.seekTo(ms.coerceAtLeast(0).toLong()) }
+        }
+
         /** Record game: the game ended or was left, so its song stops. */
         @JavascriptInterface
         fun gameStop() = runOnUiThread {

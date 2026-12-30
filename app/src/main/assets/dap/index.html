@@ -325,13 +325,19 @@ function bg(t, dark) {
         s.fl = Math.max(s.fl || 0, rnd(.6, 1) * (.6 + pulse * .4));
       }
       const dk = Math.exp(-fdt / 1000 * 4.5); stars.forEach(s => { s.fl = (s.fl || 0) * dk; });
+      /* müzik çalmıyorken (ya da tema sese bağlı değilse): ara ara rastgele bir yıldız yavaşça yanıp söner */
+      if ((!sp.react || !P.playing) && Math.random() < fdt / 1000 * 1.8) {
+        const s = stars[Math.random() * 46 | 0];
+        if (!(t - (s.it ?? -1e9) < 1800)) { s.it = t; if (Math.random() < .5) { s.x = Math.random() * W; s.y = Math.random() * H; } }
+      }
     }
     const bb = sp.react ? beatX : 0;
     stars.forEach((s, i) => {
-      const a = Math.min(1, .25 + .35 * Math.sin(t * .003 + s.p) + bb * .08 + s.fl * .9);
+      const ia = t - (s.it ?? -1e9) < 1600 ? Math.sin((t - s.it) / 1600 * Math.PI) : 0;   /* yavaş yanma zarfı */
+      const a = Math.min(1, .25 + .35 * Math.sin(t * .003 + s.p) + bb * .08 + s.fl * .9 + ia * .75), glow = Math.max(s.fl, ia * .8);
       if (a <= 0) return;
-      if (!s.big && s.fl > .3) {   /* yanan küçük yıldız: kısa bir ışıltı */
-        const r = 1.5 + s.fl * 2.5; ctx.fillStyle = fxi(i, 46, a * .9, .6);
+      if (!s.big && glow > .3) {   /* yanan küçük yıldız: kısa bir ışıltı */
+        const r = 1.5 + glow * 2.5; ctx.fillStyle = fxi(i, 46, a * .9, .6);
         ctx.fillRect(s.x - r, s.y, r * 2 + 1, 1); ctx.fillRect(s.x, s.y - r, 1, r * 2 + 1); return;
       }
       ctx.fillStyle = s.big ? fxi(i, 46, a, .35) : fxi(i, 46, a * .8, .7);
@@ -705,7 +711,7 @@ function fx(pat, t, sp) {
        darbe sarsıntıyı ve matkabın parlamasını sürer, hemen söner, sonraki vuruşta yeniden gelir */
     const onset = B - FXS.bEnv;
     FXS.bEnv += (B - FXS.bEnv) * (1 - Math.exp(-s * 9));
-    if (PLAY_ON && R && t - FXS.shkT > 110 && (onset > .035 || beatHit)) { FXS.shk = Math.max(FXS.shk, clamp(.45 + onset * 7 + (beatHit ? .3 : 0), .45, 1)); FXS.shkT = t; }
+    if (PLAY_ON && R && t - FXS.shkT > 110 && (onset > hitThr() || beatHit)) { FXS.shk = Math.max(FXS.shk, clamp(.45 + onset * 7 + (beatHit ? .3 : 0), .45, 1)); FXS.shkT = t; }
     FXS.shk *= Math.exp(-s * 11);
     const SHK = FXS.shk * PL;
     const tgt = PLAY_ON ? clamp(2 + B * 9 + kick * 30 + FXS.shk * 9 + E * 3, 0, 24) : 0; if (FXS.drV === undefined) FXS.drV = 0;
@@ -930,8 +936,10 @@ const P = { pl: 0, i: 11, pos: 84, playing: true, vol: 32 };
 const S = {   /* ayarlar */
   out: 'Kulaklık', spkMax: 70, bright: 80, scrOff: '30 sn', sleep: 'Kapalı', anim: 'Tam', clock: '24 saat',
   shuffle: 'Kapalı', repeat: 'Liste', gapless: 'Açık', wifi: null, wifiOn: true, btOn: true, boost: false, sfx: 'Açık', sfxVol: 60, pack: 'Dahili',
-  clockSt: 'Klasik', menuSt: 'Klasik',
+  clockSt: 'Klasik', menuSt: 'Klasik', hsens: 5,
 };
+/* tema hassasiyeti (1..10, 5 varsayılan): bas sıçraması bu eşiği aşınca vuruş sayılır */
+const hitThr = () => .035 * Math.pow(1.25, 5 - (S.hsens || 5));
 const CLOCK_STYLES = ['Klasik', 'Dikey', 'Takvim', 'Dijital'], MENU_STYLES = ['Klasik', 'Çapraz', 'Tekerlek'];
 const cur = () => LIVE.tr || (LIVE.data ? IDLE : ((PLS[P.pl] && PLS[P.pl].tr[P.i]) || IDLE));
 function nextTrack(auto) { if (LIVE.on) { if (!auto) { LIVE.label = 'Sonraki'; Bridge('next'); } return; } P.i = (P.i + 1) % PLS[P.pl].tr.length; P.pos = 0; P.chAt = now; if (!DJS) trackToast(auto ? 'Şimdi çalıyor' : 'Sonraki'); }
@@ -992,7 +1000,7 @@ const DAPB = {
     LIVE.playing = !!o.playing; P.playing = LIVE.playing;
     /* karışık çal / tekrar telefonun oynatıcısıyla aynı: oradan değişirse burada da görünür */
     if (o.shuffle != null && now - (LIVE.modesAt || -1e9) > 1500) { S.shuffle = o.shuffle ? 'Açık' : 'Kapalı'; S.repeat = ['Kapalı', 'Liste', 'Şarkı'][o.repeat | 0] || 'Liste'; }
-    LIVE.pos0 = o.pos || 0; LIVE.t0 = performance.now();
+    if (!(SEEK || now - (LIVE.seekAt || -1e9) < 1200)) { LIVE.pos0 = o.pos || 0; LIVE.t0 = performance.now(); }   /* sararken eski konum geri gelmesin */
     if (!o.has) { LIVE.tr = null; LIVE.key = null; return; }
     if (o.key !== LIVE.key || !LIVE.tr) {
       const first = LIVE.key === null && LIVE.tr === null && !LIVE.seen;
@@ -1051,7 +1059,7 @@ function spec(t, dt) {
   /* her vuruşu ayrı yakala (sese tepki veren her şey bunu kullanır): basın hızlı izleyicisinden ani sıçrama
      ya da algılanan vuruş bir darbe verir; darbe hemen söner, sonraki vuruşta yeniden gelir */
   { const on = bass - pEnv; pEnv += (bass - pEnv) * (1 - Math.exp(-dt / 1000 * 9));
-    hitAny = !!(P.playing && t - pT > 130 && (on > .045 || beatHit));
+    hitAny = !!(P.playing && t - pT > 110 && (on > hitThr() || beatHit));
     if (hitAny) { pulse = Math.max(pulse, clamp(.45 + on * 7 + (beatHit ? .3 : 0), .45, 1)); pT = t; }
     pulse *= Math.exp(-dt / 1000 * 11); beatX = Math.max(beat, pulse); }
   vuL = lerp(vuL, clamp(lo * 1.1 + Math.random() * .05, 0, 1), .25);
@@ -1929,6 +1937,7 @@ function Settings() {
     E('Karışık çal', ['Kapalı', 'Açık'], 'shuffle'),
     E('Tekrar', ['Kapalı', 'Liste', 'Şarkı'], 'repeat'),
     E('Boşluksuz geçiş', ['Kapalı', 'Açık'], 'gapless', 'Şarkılar arasında sessizlik yok'),
+    { l: 'Tema hassasiyeti', d: 'Temalar vuruşlara ne kadar kolay tepki versin', type: 'range', min: 1, max: 10, step: 1, get: () => S.hsens, set: v => S.hsens = v, show: v => '' + v },
     { l: 'Parlaklık', type: 'range', min: 10, max: 100, step: 10, get: () => S.bright, set: v => { S.bright = v; cv.style.filter = `brightness(${0.3 + v / 100 * 0.7})`; }, show: v => '%' + v },
     { l: 'Ekran booster', d: 'Wi-Fi ve BT kapalıyken akıcı', type: 'enum', opts: ['Kapalı', 'Açık'], get: () => S.boost ? 1 : 0,
       set: v => { S.boost = !!v; toast('EKRAN BOOSTER', !v ? 'Kapatıldı' : (S.wifiOn || S.btOn) ? 'Wi-Fi ve BT kapanınca çalışır' : 'Açıldı'); } },
@@ -3139,23 +3148,49 @@ function key(k) {
   if (!wipe && scr.capture && scr.capture(k)) return;
   if (k === 'back' && !stack.length && !wipe && !modal && theme.sp.special === 5) { sonaNext(); toast('DJ SONA', SONA_NAMES[SONA.form]); return; }
   if (k === 'back') return back();
+  if (k === 'seekf' || k === 'seekb') { seekStep(k === 'seekf' ? 1 : -1); return; }
   if (k === 'play') { if (LIVE.on) Bridge('playPause'); P.playing = !P.playing; if (!scr.isNP) toast(P.playing ? 'DEVAM' : 'DURAKLATILDI', cur().t); return; }
   if (k === 'next') { nextTrack(); return; }
   if (k === 'prev') { prevTrack(); return; }
   if (!wipe && !modal) scr.input(k);
 }
 
+/* Oynat basılıyken teker: ileri/geri sarma, her adım 5 sn */
+let SEEK = null;
+function seekStep(dir) {
+  const c = cur(); if (!c || DJS) return;
+  if (!SEEK) SEEK = { target: P.pos };
+  const mx = c.d > 2 ? c.d - 1 : SEEK.target + 5;
+  SEEK.target = clamp(SEEK.target + dir * 5, 0, mx); SEEK.t = now;
+  P.pos = SEEK.target;
+  toast(dir > 0 ? 'İLERİ SAR' : 'GERİ SAR', fmt(SEEK.target) + (c.d ? ' / ' + fmt(c.d) : ''));
+  seekApply();
+}
+let seekTm = 0;
+function seekApply() {
+  if (!LIVE.on) { SEEK = null; return; }
+  LIVE.pos0 = SEEK.target; LIVE.t0 = performance.now(); LIVE.seekAt = now;   /* çubuk hemen yeni yerde görünsün */
+  clearTimeout(seekTm);
+  seekTm = setTimeout(() => { if (SEEK) Bridge('seek', Math.round(SEEK.target * 1000)); SEEK = null; LIVE.seekAt = now; }, 350);
+}
 const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'ok', Backspace: 'back', Escape: 'back', ' ': 'play', ArrowLeft: 'prev', ArrowRight: 'next' };
 /* Geri (Backspace/Escape) 5 sn basılı: cihazdaki uzun basma */
 let backDown = 0, backHoldSent = false;
+/* Boşluk (Oynat) bırakılınca çalışır; basılıyken ▲/▼ (teker) ileri/geri sarar */
+let playHeld = false, playUsed = false;
 addEventListener('keydown', ev => {
   const k = KEYMAP[ev.key]; if (!k) return;
   ev.preventDefault();
+  if (k === 'play') { if (!ev.repeat) { playHeld = true; playUsed = false; } return; }
+  if (playHeld && (k === 'up' || k === 'down')) { playUsed = true; key(k === 'down' ? 'seekf' : 'seekb'); return; }
   if (k === 'back' && ev.repeat) { if (!backHoldSent && performance.now() - backDown > 5000) { backHoldSent = true; key('backhold'); } return; }
   if (k === 'back') { backDown = performance.now(); backHoldSent = false; }
   key(k);
 });
-addEventListener('keyup', ev => { if (KEYMAP[ev.key] === 'back') backDown = 0; });
+addEventListener('keyup', ev => {
+  if (KEYMAP[ev.key] === 'back') backDown = 0;
+  if (KEYMAP[ev.key] === 'play') { if (playHeld && !playUsed) key('play'); playHeld = false; }
+});
 setInterval(() => { if (backDown && !backHoldSent && performance.now() - backDown > 5000) { backHoldSent = true; key('backhold'); } }, 100);
 document.getElementById('jsvid').addEventListener('change', ev => {
   const f = ev.target.files[0]; if (!f) return;
@@ -3279,6 +3314,11 @@ function press(k) { if (screenOff) return; tick(); key(k); }
     const a = ang(e); let d = a - last; last = a;
     if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI;
     rot += d * 180 / Math.PI; ring.style.transform = `rotate(${rot}deg)`;
+    if (playHeld) {   /* OYNAT basılıyken teker: ileri/geri sar */
+      acc += d;
+      while (Math.abs(acc) >= STEP) { moved = true; playUsed = true; const cw = acc > 0; acc -= cw ? STEP : -STEP; press(cw ? 'seekf' : 'seekb'); }
+      return;
+    }
     if (inGame()) {
       acc += d;
       const sg = Math.sign(acc), need = sg === dir ? AGAIN : FLICK;
@@ -3296,6 +3336,14 @@ function press(k) { if (screenOff) return; tick(); key(k); }
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 })();
 document.querySelectorAll('button[data-k]').forEach(b => b.addEventListener('pointerdown', tick));
+/* OYNAT: bırakınca çalışır; basılı tutup tekeri çevirince ileri/geri sarar */
+(() => {
+  const b = document.querySelector('button[data-k="play"]');
+  addEventListener('click', e => { if (e.target.closest && e.target.closest('button[data-k="play"]')) e.stopImmediatePropagation(); }, true);
+  b.addEventListener('pointerdown', e => { e.preventDefault(); if (screenOff) return; playHeld = true; playUsed = false; b.classList.add('down'); });
+  const up = e => { if (!playHeld) return; b.classList.remove('down'); if (!playUsed && e.type === 'pointerup') press('play'); playHeld = false; };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+})();
 /* GERİ: basılı tutma (5 sn) cihazdaki gibi çalışır */
 (() => {
   const b = document.getElementById('bk');
