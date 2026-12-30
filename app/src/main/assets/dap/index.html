@@ -316,10 +316,24 @@ function bg(t, dark) {
     para(-40, H * .62, W + 80, 2, 0, fxc(1, Math.min(1, .25 + bq * .47)));
   }
   if (pat === 3) {
+    /* her vuruşta rastgele birkaç yıldız yanar (yarısı yeni bir yerde belirir); gerisi kendi halinde göz kırpar */
+    if (stars.t !== now) {
+      stars.t = now;
+      if (sp.react && hitAny) for (let q = 0, nf = 4 + (pulse * 7 | 0); q < nf; q++) {
+        const s = stars[Math.random() * 46 | 0];
+        if (Math.random() < .5) { s.x = Math.random() * W; s.y = Math.random() * H; s.p = Math.random() * 7; }
+        s.fl = Math.max(s.fl || 0, rnd(.6, 1) * (.6 + pulse * .4));
+      }
+      const dk = Math.exp(-fdt / 1000 * 4.5); stars.forEach(s => { s.fl = (s.fl || 0) * dk; });
+    }
     const bb = sp.react ? beatX : 0;
     stars.forEach((s, i) => {
-      const a = Math.min(1, .25 + .35 * Math.sin(t * .003 + s.p) + (s.big ? bb * .65 : bb * .4));
+      const a = Math.min(1, .25 + .35 * Math.sin(t * .003 + s.p) + bb * .08 + s.fl * .9);
       if (a <= 0) return;
+      if (!s.big && s.fl > .3) {   /* yanan küçük yıldız: kısa bir ışıltı */
+        const r = 1.5 + s.fl * 2.5; ctx.fillStyle = fxi(i, 46, a * .9, .6);
+        ctx.fillRect(s.x - r, s.y, r * 2 + 1, 1); ctx.fillRect(s.x, s.y - r, 1, r * 2 + 1); return;
+      }
       ctx.fillStyle = s.big ? fxi(i, 46, a, .35) : fxi(i, 46, a * .8, .7);
       if (s.big) { const r = 3 + a * 2; ctx.beginPath(); ctx.moveTo(s.x, s.y - r); ctx.lineTo(s.x + r * .25, s.y); ctx.lineTo(s.x, s.y + r); ctx.lineTo(s.x - r * .25, s.y); ctx.closePath(); ctx.fill(); ctx.fillRect(s.x - r, s.y - .5, r * 2, 1); }
       else ctx.fillRect(s.x, s.y, 1, 1);
@@ -1037,7 +1051,7 @@ function spec(t, dt) {
   /* her vuruşu ayrı yakala (sese tepki veren her şey bunu kullanır): basın hızlı izleyicisinden ani sıçrama
      ya da algılanan vuruş bir darbe verir; darbe hemen söner, sonraki vuruşta yeniden gelir */
   { const on = bass - pEnv; pEnv += (bass - pEnv) * (1 - Math.exp(-dt / 1000 * 9));
-    hitAny = !!(P.playing && t - pT > 110 && (on > .035 || beatHit));
+    hitAny = !!(P.playing && t - pT > 130 && (on > .045 || beatHit));
     if (hitAny) { pulse = Math.max(pulse, clamp(.45 + on * 7 + (beatHit ? .3 : 0), .45, 1)); pT = t; }
     pulse *= Math.exp(-dt / 1000 * 11); beatX = Math.max(beat, pulse); }
   vuL = lerp(vuL, clamp(lo * 1.1 + Math.random() * .05, 0, 1), .25);
