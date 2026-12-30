@@ -2764,8 +2764,8 @@ function Game(game, opt) {
       /* ses seviyesi şarkının kendi yüksekliğine göre (göreli): giriş, çıkış ve sessiz yerler kendiliğinden seyrekleşir */
       if (g.songK !== null) g.eRef += (energy - g.eRef) * Math.min(1, dt * (energy > g.eRef ? 2 : .04));
       const rel = energy / Math.max(.15, g.eRef);
-      const nearEnd = g.song && g.song.d > 5 && P.pos > g.song.d - (DJT / 1000 + 1.2);   /* son saniyelerde yeni nota yok */
-      const audible = P.playing && g.songK !== null && P.pos > 1.5 && !nearEnd && rel > .38 && (live ? g.ivs.length >= 2 : rel > .75);
+      const nearEnd = g.song && g.song.d > 5 && P.pos > g.song.d - (DJT / 1000 + .4);   /* şarkı bittikten sonraya düşecek nota yok */
+      const audible = P.playing && g.songK !== null && !nearEnd && rel > .38 && (live ? g.ivs.length >= 2 : rel > .75);
       g.quietT = (!P.playing || energy < .045 || rel < .25) ? g.quietT + dt : 0;
       if (g.quietT > .3) g.nt.forEach(n => { if (!n.hit && !n.gone && !n.hold && n.t - now > 200) n.gone = now; });
       if (g.quietT > .3) g.spinUntil = 0;
