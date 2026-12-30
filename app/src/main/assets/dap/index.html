@@ -2741,7 +2741,8 @@ function Game(game, opt) {
         if (P.playing && opt && djStarted(opt.tr, g.playAt)) { g.songK = songKey(); g.song = cur(); g.lastPos = P.pos; }
         else if (now - g.playAt > 6000) { g.noSong = true; over(); return; }
       } else {
-        const end = songKey() !== g.songK || !P.playing || (g.lastPos > 5 && P.pos + 3 < g.lastPos);
+        /* bitişe 0,35 sn kala biter: oynatıcı sonraki şarkıya geçmeden durdurulur */
+        const end = songKey() !== g.songK || !P.playing || (g.lastPos > 5 && P.pos + 3 < g.lastPos) || (g.song && g.song.d > 2 && P.pos >= g.song.d - .35);
         g.lastPos = P.pos;
         if (end) { g.songDone = true; over(); return; }
       }
@@ -2791,7 +2792,7 @@ function Game(game, opt) {
       for (let i = g.nt.length - 1; i >= 0; i--) {
         const n = g.nt[i];
         if (n.len && n.hold && !n.done) {   /* uzun nota (scratch): başı yakalandıysa sonuna kadar kendiliğinden akar, sonunda bonus */
-          if (now >= n.t + n.len) { n.done = true; n.hit = true; n.t = now; g.combo++; g.maxCombo = Math.max(g.maxCombo, g.combo); g.score += 300 * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.health = Math.min(1, g.health + .05); g.pop = { s: 'TAMAM!', t: now, lane: n.lane, c: LC[n.lane] }; shards(LX[n.lane], HITY, 12, LC[n.lane], 130); }
+          if (now >= n.t + n.len) { n.done = true; n.hit = true; g.combo++; g.maxCombo = Math.max(g.maxCombo, g.combo); g.score += 300 * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.health = Math.min(1, g.health + .05); g.pop = { s: 'TAMAM!', t: now, lane: n.lane, c: LC[n.lane] }; shards(LX[n.lane], HITY, 12, LC[n.lane], 130); }
           continue;
         }
         if (n.broke) { if (now - n.broke > 300) g.nt.splice(i, 1); continue; }
@@ -2849,7 +2850,7 @@ function Game(game, opt) {
       gLine(70 + ox, HITY + oy, 250 + ox, HITY + oy, 1, GW, .2);
       const yAt = tt => HITY - (tt - now) / DJT * (HITY - TOPY) + oy;
       g.nt.forEach(n => {   /* uzun çevirme notaları: baştan sona şerit, tutulurken baş çizgide kalır */
-        if (!n.len || (n.hit && n.done && !n.broke && now - n.t > 200)) return;
+        if (!n.len || (n.done && !n.broke)) return;   /* bitti: TAMAM yazısı ve kıvılcım yeter */
         const l = n.lane, x = LX[l] + ox, y0 = n.hold ? HITY + oy : yAt(n.t), y1 = Math.max(TOPY + oy, yAt(n.t + n.len));
         if (y0 < TOPY - 10) return;
         const fa = n.broke ? clamp(1 - (now - n.broke) / 300, 0, 1) * .5 : 1, act = n.hold && !n.done;
@@ -2889,7 +2890,7 @@ function Game(game, opt) {
       gRect(0, 19, W, 2, GW, .12); gRect(0, 19, W * fr, 2, LPURP, .9);
       T(opt ? opt.tr.t : '', 160, 232, { size: 10, al: 'center', it: true, c: 'rgba(255,255,255,.55)', max: 200 });
       const live = g.lastBeat && now - g.lastBeat < 2500;
-      T(Math.round(60000 / g.period) + ' BPM' + (live ? '' : ' (sabit)'), 304, 40, { size: 10, al: 'right', it: true, c: live ? gc(LC[0], .8) : 'rgba(140,140,150,.8)' });
+      T(Math.round(60000 / g.period) + ' BPM' + (live ? '' : ' (aranıyor)'), 304, 40, { size: 10, al: 'right', it: true, c: live ? gc(LC[0], .8) : 'rgba(140,140,150,.8)' });
     },
   };
 
