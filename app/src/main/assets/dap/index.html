@@ -2698,6 +2698,8 @@ function Game(game, opt) {
      başında bir kez çevirmek yeter. BAS notaları ayrı kalır */
   const djAdd = (t, lane) => {
     const last = g.nt.length ? g.nt[g.nt.length - 1] : null;
+    /* iki nota arası en az yarım vuruşun ~%90'ı; uzun notanın üstüne binen nota yok */
+    if (last && (t - last.t < g.period * .45 || t <= last.t + (last.len || 0) + g.period * .2)) return;
     if ((lane === 0 || lane === 2) && last && last.lane === lane && !last.hit && !last.hold && t - (last.t + (last.len || 0)) <= g.period * 1.01 && t - last.t <= g.period * 4) {
       last.len = t - last.t; return;
     }
@@ -2754,7 +2756,7 @@ function Game(game, opt) {
           if (g.ivs.length >= 3) { const so = [...g.ivs].sort((a, b) => a - b), md = so[so.length >> 1]; g.period += (md - g.period) * .35; }
         }
         g.lastBeat = now;
-        if (g.genT > now + DJT / 2) { const k = Math.round((g.genT - now) / g.period), snap = now + k * g.period; if (snap > now + DJT / 2) g.genT = snap; }
+        if (g.genT > now + DJT / 2) { const k = Math.round((g.genT - now) / g.period), snap = now + k * g.period; if (snap > now + DJT / 2 && snap >= g.genT) g.genT = snap; }   /* yalnız ileri kaydır: geri kaysa aynı yere ikinci kez nota üretirdi */
       }
       const live = g.lastBeat && now - g.lastBeat < 2500;
       if (!live) g.period += (545 - g.period) * Math.min(1, dt);
