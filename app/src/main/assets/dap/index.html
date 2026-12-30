@@ -664,16 +664,24 @@ function fx(pat, t, sp) {
     /* müzik çalmıyorken tamamen durur */
     /* kick: basın kendi ortalamasına göre ani yükselişi; hız, sarsıntı ve toprağın parlaklığı buna bağlı */
     if (FXS.bAvg === undefined) FXS.bAvg = B;
+    if (FXS.bEnv === undefined) { FXS.bEnv = B; FXS.shk = 0; FXS.shkT = 0; }
     FXS.bAvg += (B - FXS.bAvg) * (1 - Math.exp(-s * 2));
     const kick = PLAY_ON ? Math.max(0, B - FXS.bAvg * 1.08 - .02) : 0;
-    const tgt = PLAY_ON ? clamp(2 + B * 9 + kick * 40 + BT * 8 + E * 3, 0, 24) : 0; if (FXS.drV === undefined) FXS.drV = 0;
+    /* her vuruşu ayrı yakala: basın hızlı izleyicisinden ani sıçrama (ya da algılanan vuruş) bir darbe verir;
+       darbe sarsıntıyı ve matkabın parlamasını sürer, hemen söner, sonraki vuruşta yeniden gelir */
+    const onset = B - FXS.bEnv;
+    FXS.bEnv += (B - FXS.bEnv) * (1 - Math.exp(-s * 9));
+    if (PLAY_ON && R && t - FXS.shkT > 110 && (onset > .035 || beatHit)) { FXS.shk = Math.max(FXS.shk, clamp(.45 + onset * 7 + (beatHit ? .3 : 0), .45, 1)); FXS.shkT = t; }
+    FXS.shk *= Math.exp(-s * 11);
+    const SHK = FXS.shk * PL;
+    const tgt = PLAY_ON ? clamp(2 + B * 9 + kick * 30 + FXS.shk * 9 + E * 3, 0, 24) : 0; if (FXS.drV === undefined) FXS.drV = 0;
     FXS.drV += (tgt - FXS.drV) * (1 - Math.exp(-s * (tgt > FXS.drV ? 14 : tgt ? 6 : 5))); if (!tgt && FXS.drV < .25) FXS.drV = 0;
     const dirtL = Math.min(.55, (E * .35 + kick * 1.6 + BT * .35) * PL);   /* toprak sesle parlar */
     const spd = FXS.drV / 24;
     FXS.drPh = (FXS.drPh || 0) + FXS.drV * s;
     FXS.dig = (FXS.dig || 0) + FXS.drV * 3.3 * s;
     /* sarsıntı yalnızca bas vuruşunda (kick ya da algılanan vuruş) */
-    const L = 118, Rb = 30, an = .6109, ca = .8192, sa = .5736, tq = Math.floor(t / 70), amp = (kick > .03 || BT > .2) ? clamp(kick * 14 + BT * 2.5, 0, 5) * PL : 0;
+    const L = 118, Rb = 30, an = .6109, ca = .8192, sa = .5736, tq = Math.floor(t / 70), amp = SHK * 4.5;
     const ox = (hh(tq, 91) - .5) * 2 * amp, oy = (hh(tq, 92) - .5) * 2 * amp, bx0 = W * .31 + ox, by0 = H * .44 + oy;
     const WX = (u, v) => bx0 + ca * u - sa * v, WY = (u, v) => by0 + sa * u + ca * v, tx = WX(L, 0), ty = WY(L, 0);
     const poly = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach((v, i) => i ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1])); ctx.closePath(); ctx.fill(); };
@@ -723,6 +731,13 @@ function fx(pat, t, sp) {
     poly([[WX(0, -Rb), WY(0, -Rb)], [tx, ty], [WX(0, -Rb * .35), WY(0, -Rb * .35)]], 'rgba(255,255,255,.16)');
     ctx.fillStyle = fxc(0, .9, -.2); ctx.beginPath(); ctx.ellipse(WX(0, 0), WY(0, 0), 5, Rb, an, 0, 7); ctx.fill();
     glowAt(tx, ty, 14 + spd * 26, fxc(0, clamp(40 + spd * 160 + BT * 50, 0, 230) / 255, .6));
+    if (SHK > .03) {   /* vuruşta matkap parlar: gövdeye açık renk, uçta ve gövde boyunca ışık */
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      poly([[WX(0, -Rb), WY(0, -Rb)], [tx, ty], [WX(0, Rb), WY(0, Rb)]], fxc(0, Math.min(1, SHK * .55), .55));
+      glowAt(WX(L * .45, 0), WY(L * .45, 0), 60 + SHK * 40, fxc(0, Math.min(1, SHK * .5), .45));
+      glowAt(tx, ty, 26 + SHK * 34, fxc(1, Math.min(1, SHK * .9), .8));
+      ctx.restore();
+    }
   }
   else if (pat === 22) {      /* Pırasa yağmuru (Miku): ince uzun gövde, iki büyük küt yaprak, yanda küçük sivri yaprak */
     {   /* arka plan: ortada iç içe halkalar, her biri bir frekans bandıyla ufalıp büyür; vuruşta dışa yayılan ince dalga */
@@ -941,6 +956,8 @@ const DAPB = {
     if (o.batt != null) LIVE.batt = o.batt;
     LIVE.pl = o.pl || ''; LIVE.i = Math.max(0, o.i | 0); LIVE.n = Math.max(LIVE.i + 1, o.n | 0);
     LIVE.playing = !!o.playing; P.playing = LIVE.playing;
+    /* karışık çal / tekrar telefonun oynatıcısıyla aynı: oradan değişirse burada da görünür */
+    if (o.shuffle != null && now - (LIVE.modesAt || -1e9) > 1500) { S.shuffle = o.shuffle ? 'Açık' : 'Kapalı'; S.repeat = ['Kapalı', 'Liste', 'Şarkı'][o.repeat | 0] || 'Liste'; }
     LIVE.pos0 = o.pos || 0; LIVE.t0 = performance.now();
     if (!o.has) { LIVE.tr = null; LIVE.key = null; return; }
     if (o.key !== LIVE.key || !LIVE.tr) {
@@ -1865,7 +1882,7 @@ function ThemeEditor(d, target) {
 
 /* --------- Ayarlar --------- */
 function Settings() {
-  const E = (l, opts, key, d) => ({ l, d, type: 'enum', opts, get: () => Math.max(0, opts.indexOf(S[key])), set: v => { S[key] = opts[v]; if (key === 'out') toast('ÇIKIŞ', S.out); } });
+  const E = (l, opts, key, d) => ({ l, d, type: 'enum', opts, get: () => Math.max(0, opts.indexOf(S[key])), set: v => { S[key] = opts[v]; if (key === 'out') toast('ÇIKIŞ', S.out); if ((key === 'shuffle' || key === 'repeat') && LIVE.on) { LIVE.modesAt = now; Bridge('modes', S.shuffle === 'Açık' ? 1 : 0, ['Kapalı', 'Liste', 'Şarkı'].indexOf(S.repeat)); } } });
   const rows = () => [
     E('Ses çıkışı', ['Kulaklık', 'Hoparlör'], 'out', 'Kulaklık amfisi ya da dahili hoparlör'),
     { l: 'Hoparlör ses sınırı', d: 'Küçük hoparlörü korur', type: 'range', min: 30, max: 100, step: 5, get: () => S.spkMax, set: v => S.spkMax = v, show: v => '%' + v },
@@ -2555,11 +2572,18 @@ function Game(game, opt) {
   };
   const judge = lane => {
     g.laneT[lane] = now; g.actL = lane; g.actT = now;
+    /* uzun çevirme notası tutuluyorsa: aynı yöne her adım puan, ters yön ya da bas kırar */
+    const sp = g.nt.find(n => n.len && n.hold && !n.done);
+    if (sp) {
+      if (lane === sp.lane) { sp.tick = now; g.score += 40 * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.spinFx = now; if (Math.random() < .5) shards(LX[lane], HITY, 2, LC[lane], 70); return; }
+      sp.done = true; sp.broke = now; g.combo = 0; g.pop = { s: 'KOPTU', t: now, lane: sp.lane, c: [150, 150, 160] };
+    }
     let best = null, bd = 1e9;
-    g.nt.forEach(n => { if (!n.hit && !n.gone && n.lane === lane) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } });
+    g.nt.forEach(n => { if (!n.hit && !n.gone && !n.hold && !n.done && n.lane === lane) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } });
     let word, pts = 0, ok = best && bd <= WIN;
     if (ok) {
-      best.hit = true; best.hitAt = now;
+      if (best.len) { best.hold = true; best.tick = now; } else best.hit = true;
+      best.hitAt = now;
       if (bd <= 60) { word = 'MÜKEMMEL'; pts = 300; } else if (bd <= 110) { word = 'HARİKA'; pts = 200; } else { word = 'İYİ'; pts = 100; }
       g.combo++; g.maxCombo = Math.max(g.maxCombo, g.combo);
       g.score += pts * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.health = Math.min(1, g.health + .03);
@@ -2569,7 +2593,7 @@ function Game(game, opt) {
     if (g.health <= 0) over();
   };
   const dj = {
-    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9]; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; },
+    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9]; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; g.ivs = []; g.beatN = 0; g.bar = null; g.spinUntil = 0; g.lastSpin = now; g.eLong = 0; g.spinFx = -1e9; },
     key(k) {
       if (k === 'up' || k === 'prev') { g.vspin = -9; judge(0); }
       else if (k === 'down' || k === 'next') { g.vspin = 9; judge(2); }
@@ -2586,7 +2610,12 @@ function Game(game, opt) {
         if (end) { g.songDone = true; over(); return; }
       }
       if (beatHit) {
-        if (g.lastBeat) { let iv = now - g.lastBeat; while (iv > 1000) iv /= 2; if (iv >= 280) g.period = g.period * .75 + iv * .25; }
+        /* tempo: son vuruş aralıklarının ortancası, 70-180 BPM aralığına katlanmış */
+        if (g.lastBeat) {
+          let iv = now - g.lastBeat; while (iv > 857) iv /= 2; while (iv < 333) iv *= 2;
+          g.ivs.push(iv); if (g.ivs.length > 12) g.ivs.shift();
+          if (g.ivs.length >= 3) { const so = [...g.ivs].sort((a, b) => a - b), md = so[so.length >> 1]; g.period += (md - g.period) * .35; }
+        }
         g.lastBeat = now;
         if (g.genT > now + DJT / 2) { const k = Math.round((g.genT - now) / g.period), snap = now + k * g.period; if (snap > now + DJT / 2) g.genT = snap; }
       }
@@ -2595,16 +2624,40 @@ function Game(game, opt) {
       /* nota yalnızca müzik duyulurken gelir; sessizlik başlayınca yoldaki notalar cezasız söner */
       const audible = P.playing && g.songK !== null && (energy > .3 || (g.lastBeat && now - g.lastBeat < 1500 && energy > .06));
       g.quietT = (!P.playing || energy < .045) ? g.quietT + dt : 0;
-      if (g.quietT > .3) g.nt.forEach(n => { if (!n.hit && !n.gone && n.t - now > 200) n.gone = now; });
+      if (g.quietT > .3) g.nt.forEach(n => { if (!n.hit && !n.gone && !n.hold && n.t - now > 200) n.gone = now; });
+      if (g.quietT > .3) g.spinUntil = 0;
       if (!audible) g.genT = Math.max(g.genT, now + DJT + 1);
       else while (g.genT <= now + DJT) {
-        if (g.nt.length < 40) g.nt.push({ t: g.genT, lane: pickLane(), hit: false });
-        let stp = 1;
-        if (live && energy > .55 && Math.random() < .3) stp = .5; else if (!live && Math.random() < .2) stp = 2;
-        g.genT += g.period * stp;
+        /* ölçü ölçü (4 vuruş) desen: şarkının enerjisine göre seyrek / düz / sekizlik; arada uzun çevirme notası */
+        const bi = g.beatN % 4;
+        if (bi === 0) {
+          const dens = energy + Math.max(0, bass - .3) * .6;
+          const PATS = dens > .75 ? [[1, 2, 1, 2], [2, 2, 1, 2], [2, 1, 2, 2], [1, 2, 2, 3]] : dens > .45 ? [[1, 1, 1, 1], [1, 2, 1, 1], [1, 1, 2, 1], [1, 0, 1, 2]] : dens > .2 ? [[1, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 0]] : [[1, 0, 0, 0], [1, 0, 1, 0]];
+          /* iki ölçüde bir aynı desen tekrar eder: şarkı gibi tekrar eden bir his */
+          g.bar = (g.bar && (g.beatN / 4 | 0) % 2 === 1) ? g.bar : PATS[Math.random() * PATS.length | 0];
+          if (live && g.eLong > .42 && now - g.lastSpin > 7000 && g.genT > g.spinUntil && Math.random() < .35) {
+            const nb = Math.random() < .5 ? 2 : 4, ln = Math.random() < .5 ? 0 : 2;
+            g.nt.push({ t: g.genT, lane: ln, hit: false, len: g.period * nb });
+            g.spinUntil = g.genT + g.period * (nb + 1); g.lastSpin = now + DJT;
+          }
+        }
+        if (g.genT >= g.spinUntil && g.nt.length < 40) {
+          const k = g.bar ? g.bar[bi] : 1;
+          if (k === 1 || k === 2) g.nt.push({ t: g.genT, lane: bi === 0 && bass > .45 ? 1 : pickLane(), hit: false });
+          if ((k === 2 || k === 3) && g.nt.length < 40) g.nt.push({ t: g.genT + g.period / 2, lane: pickLane(), hit: false });
+        }
+        g.beatN++;
+        g.genT += g.period;
       }
+      g.eLong += (energy - g.eLong) * Math.min(1, dt * .8);
       for (let i = g.nt.length - 1; i >= 0; i--) {
         const n = g.nt[i];
+        if (n.len && n.hold && !n.done) {   /* uzun çevirme: durursan kopar, sonuna kadar çevirirsen bonus */
+          if (now >= n.t + n.len) { n.done = true; n.hit = true; n.t = now; g.combo++; g.maxCombo = Math.max(g.maxCombo, g.combo); g.score += 300 * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.health = Math.min(1, g.health + .05); g.pop = { s: 'TAMAM!', t: now, lane: n.lane, c: LC[n.lane] }; shards(LX[n.lane], HITY, 12, LC[n.lane], 130); }
+          else if (now - n.tick > 480) { n.done = true; n.broke = now; g.combo = 0; g.pop = { s: 'KOPTU', t: now, lane: n.lane, c: [150, 150, 160] }; }
+          continue;
+        }
+        if (n.broke) { if (now - n.broke > 300) g.nt.splice(i, 1); continue; }
         if (n.gone) { if (now - n.gone > 260) g.nt.splice(i, 1); }
         else if (n.hit && now > n.t + 120) g.nt.splice(i, 1);
         else if (!n.hit && now > n.t + WIN) { g.nt.splice(i, 1); g.combo = 0; g.health -= .06; g.pop = { s: 'KAÇTI', t: now, lane: n.lane, c: [150, 150, 160] }; if (g.health <= 0) { over(); return; } }
@@ -2651,7 +2704,21 @@ function Game(game, opt) {
         dj.icon(l, x, HITY + oy, 16, GW, (140 + fl * 115) / 255);
       }
       gLine(70 + ox, HITY + oy, 250 + ox, HITY + oy, 1, GW, .2);
+      const yAt = tt => HITY - (tt - now) / DJT * (HITY - TOPY) + oy;
+      g.nt.forEach(n => {   /* uzun çevirme notaları: baştan sona şerit, tutulurken baş çizgide kalır */
+        if (!n.len || (n.hit && n.done && !n.broke && now - n.t > 200)) return;
+        const l = n.lane, x = LX[l] + ox, y0 = n.hold ? HITY + oy : yAt(n.t), y1 = Math.max(TOPY + oy, yAt(n.t + n.len));
+        if (y0 < TOPY - 10) return;
+        const fa = n.broke ? clamp(1 - (now - n.broke) / 300, 0, 1) * .5 : 1, act = n.hold && !n.done;
+        gRect(x - 7, y1, 14, Math.max(0, y0 - y1), LC[l], .35 * fa + (act ? .25 : 0));
+        gRect(x - 2, y1, 4, Math.max(0, y0 - y1), GW, (act ? .7 : .35) * fa);
+        for (let yy = y0 - 14; yy > y1 + 4; yy -= 18) dj.icon(l, x, yy, 11, GW, .55 * fa);
+        gCirc(x, y1, 7, LC[l], fa);
+        if (act) { gGlow(x, HITY + oy, 30 + (now - g.spinFx < 120 ? 12 : 0), LC[l], .55); T('ÇEVİR!', x, HITY + 30 + oy, { f: FA, size: 11, al: 'center', sk: .15, c: gc(LC[l], .9 + .1 * Math.sin(now * .02)), stroke: 2, sc: '#000' }); }
+        else if (!n.done) { gGlow(x, y0, 20, LC[l], .45); gCirc(x, y0, 13, LC[l]); gCirc(x, y0, 10, gsc(LC[l], .5)); dj.icon(l, x, y0, 16, GW, 1); }
+      });
       g.nt.forEach(n => {
+        if (n.len) return;
         const rem = (n.t - now) / DJT, y = HITY - rem * (HITY - TOPY) + oy, x = LX[n.lane] + ox, l = n.lane;
         if (y < TOPY - 10) return;
         if (n.hit) { const f = clamp((now - n.t) / 120 + .3, 0, 1); gRing(x, HITY + oy, 14 + f * 16, 2, LC[l], 1 - f); return; }
@@ -3107,6 +3174,27 @@ document.getElementById('pack').addEventListener('change', async ev => {
 const wh = document.getElementById('wheel');
 wh.addEventListener('wheel', onWheel, { passive: false });
 document.querySelectorAll('button[data-k]').forEach(b => b.addEventListener('click', () => { key(b.dataset.k); cv.focus(); }));
+/* ---- ayarları ve temaları hatırla: seçili tema, düzenlenen/kaydedilen temalar, ayarlar, DJ Sona hali ---- */
+const PREF_KEY = 'dap_pref';
+let prefLast = '';
+const prefData = () => JSON.stringify({ v: 1, S, presets: PRESETS, saved: SAVED, act: allThemes().indexOf(activeSpec), sona: SONA.form });
+function prefSave() { try { const d = prefData(); if (d !== prefLast) { localStorage.setItem(PREF_KEY, d); prefLast = d; } } catch (e) {} }
+(() => {
+  try {
+    const d = JSON.parse(localStorage.getItem(PREF_KEY) || 'null');
+    if (!d || d.v !== 1) return;
+    if (Array.isArray(d.presets) && d.presets.length === PRESETS.length)
+      d.presets.forEach((p, i) => { if (p && p.n) { for (const k of Object.keys(PRESETS[i])) delete PRESETS[i][k]; Object.assign(PRESETS[i], p); } });
+    if (Array.isArray(d.saved)) { SAVED.length = 0; d.saved.forEach(x => { if (x && x.n) SAVED.push(x); }); }
+    if (d.S) for (const k of Object.keys(S)) if (k in d.S && k !== 'wifi') S[k] = d.S[k];
+    if (typeof d.sona === 'number') SONA.form = SONA.prev = ((d.sona | 0) % 3 + 3) % 3;
+    const t = allThemes()[d.act]; if (t) activate(t);
+  } catch (e) {}
+  prefLast = (() => { try { return prefData(); } catch (e) { return ''; } })();
+})();
+setInterval(prefSave, 1500);
+addEventListener('pagehide', prefSave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) prefSave(); });
 cv.style.filter = `brightness(${0.3 + S.bright / 100 * 0.7})`;
 
 { const H0 = Home, N0 = NowPlaying, L0 = List, F0 = Form;

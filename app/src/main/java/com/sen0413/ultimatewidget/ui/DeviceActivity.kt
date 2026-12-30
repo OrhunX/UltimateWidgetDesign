@@ -28,6 +28,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.sen0413.ultimatewidget.data.LocalTrack
 import com.sen0413.ultimatewidget.data.Playlist
+import com.sen0413.ultimatewidget.data.RepeatMode
 import com.sen0413.ultimatewidget.hub.HubController
 import com.sen0413.ultimatewidget.hub.HubState
 import com.sen0413.ultimatewidget.hub.SourceKind
@@ -236,6 +237,17 @@ class DeviceActivity : Activity() {
         @JavascriptInterface
         fun gamePlay(kind: String, a: Int, b: Int) = runOnUiThread { playFromPage(kind, a, b) }
 
+        /** Shuffle and repeat set on the player's own settings screen: the phone's player follows. */
+        @JavascriptInterface
+        fun modes(shuffle: Int, repeat: Int) = runOnUiThread {
+            val want = when (repeat) { 0 -> RepeatMode.OFF; 2 -> RepeatMode.ONE; else -> RepeatMode.ALL }
+            HubController.scope.launch {
+                if (HubController.state.value.shuffle != (shuffle == 1)) HubController.toggleShuffle()
+                var n = 0
+                while (HubController.state.value.repeat != want && n++ < 3) HubController.cycleRepeat()
+            }
+        }
+
         /** Record game: the game ended or was left, so its song stops. */
         @JavascriptInterface
         fun gameStop() = runOnUiThread {
@@ -379,6 +391,8 @@ class DeviceActivity : Activity() {
         o.put("i", (session?.index ?: state.queueIndex).coerceAtLeast(0))
         o.put("n", session?.queue?.size ?: state.queue.size)
         o.put("vol", volumePercent())
+        o.put("shuffle", state.shuffle)
+        o.put("repeat", when (state.repeat) { RepeatMode.OFF -> 0; RepeatMode.ALL -> 1; RepeatMode.ONE -> 2 })
         batteryPercent()?.let { o.put("batt", it) }
         call("DAPB.state", o.toString())
     }
