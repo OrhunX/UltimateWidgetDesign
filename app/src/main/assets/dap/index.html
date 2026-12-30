@@ -413,11 +413,20 @@ function sonaScene(f, m, t, s, B, E, BT, R, k) {
 }
 function fx(pat, t, sp) {
   const k = sp.fx || 2, R = sp.react ? 1 : 0, s = fdt / 1000;
-  const B = R ? bass : .3 + .1 * Math.sin(t * .002), E = R ? energy : .3, BT = R ? beat : 0;
+  const B = R ? bass : .3 + .1 * Math.sin(t * .002), E = R ? energy : .3;
   const PLAY_ON = P.playing;
   /* çalıyor mu: 0..1 yumuşak geçiş (müzik durunca efektler söner/durur) */
   FXS.pl = FXS.pl === undefined ? (PLAY_ON ? 1 : 0) : FXS.pl + ((PLAY_ON ? 1 : 0) - FXS.pl) * (1 - Math.exp(-s * 3));
   const PL = FXS.pl;
+  /* her vuruşu ayrı yakala (bütün temalar için): basın hızlı izleyicisinden ani sıçrama ya da algılanan vuruş bir darbe verir.
+     HIT o karede vuruş var demek, IMP darbenin hemen sönen gücü (0..1); BT ikisinin büyüğü */
+  if (FXS.oEnv === undefined) { FXS.oEnv = B; FXS.oT = -1e9; FXS.imp = 0; }
+  const onset0 = B - FXS.oEnv;
+  FXS.oEnv += (B - FXS.oEnv) * (1 - Math.exp(-s * 9));
+  const HIT = !!(R && PLAY_ON && t - FXS.oT > 110 && (onset0 > .035 || beatHit));
+  if (HIT) { FXS.imp = Math.max(FXS.imp, clamp(.45 + onset0 * 7 + (beatHit ? .3 : 0), .45, 1)); FXS.oT = t; }
+  FXS.imp *= Math.exp(-s * 11);
+  const IMP = FXS.imp * PL, BT = R ? Math.max(beat, IMP) : 0;
 
   if (pat === 5) {            /* Alev: alttan yükselen kıvılcımlar, yükseklik spektrumdan */
     const P = pool('fire', 0, () => ({}));
@@ -427,6 +436,7 @@ function fx(pat, t, sp) {
       if (Math.random() > .25 + v) continue;
       P.push({ x: (b + Math.random()) * W / NB, y: H + 4, vx: rnd(-8, 8), vy: -(40 + v * 150 + rnd(0, 30)), life: 0, max: rnd(.5, 1.2), r: rnd(1.2, 2.8) });
     }
+    if (HIT) for (let i = 0; i < 8 * k; i++) { const b = Math.floor(Math.random() * NB); P.push({ x: (b + Math.random()) * W / NB, y: H + 4, vx: rnd(-14, 14), vy: -(120 + rnd(0, 120) * FXS.imp), life: 0, max: rnd(.5, 1.1), r: rnd(1.5, 3.2) }); }   /* vuruşta kıvılcım fışkırır */
     /* parlaklık şarkıyla iner çıkar: sessizde kısık kor, vuruşta parlar */
     const br = clamp(.15 + E * 1.5 + BT * .8, .1, 1.6);
     const g = ctx.createLinearGradient(0, H - 70, 0, H);
@@ -463,13 +473,14 @@ function fx(pat, t, sp) {
     const P = pool('rain', 45 * k, () => ({ x: rnd(-40, W), y: rnd(-H, H), v: rnd(260, 420), L: rnd(6, 14) }));
     ctx.lineWidth = 1;
     P.forEach((p, i) => {
-      ctx.strokeStyle = fxi(i, P.length, .28, .4); ctx.beginPath();
-      p.y += p.v * s; p.x += p.v * .25 * s;
+      ctx.strokeStyle = fxi(i, P.length, Math.min(1, .2 + E * .25 + BT * .45), .4); ctx.beginPath();
+      const vf = .7 + E * .8 + BT * .6; p.y += p.v * vf * s; p.x += p.v * .25 * vf * s;
       if (p.y > H) { p.y = rnd(-40, 0); p.x = rnd(-60, W); if (Math.random() < .5) ripple(p.x + 15, H - rnd(4, 40)); }
       ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.L * .25, p.y - p.L); ctx.stroke();
     });
     const Rp = pool('ripple', 0, () => ({}));
-    ctx.strokeStyle = fxc(0, .25, .4);
+    if (HIT) for (let q = 0; q < 2 + k; q++) ripple(rnd(0, W), H - rnd(4, 40));   /* vuruşta su birikintisinde halkalar */
+    ctx.strokeStyle = fxc(0, Math.min(1, .2 + BT * .4), .4);
     for (let i = Rp.length - 1; i >= 0; i--) {
       const r = Rp[i]; r.a += s; if (r.a > .6) { Rp.splice(i, 1); continue; }
       ctx.globalAlpha = 1 - r.a / .6; ctx.beginPath(); ctx.ellipse(r.x, r.y, r.a * 30, r.a * 7, 0, 0, 7); ctx.stroke();
@@ -479,8 +490,8 @@ function fx(pat, t, sp) {
   else if (pat === 7) {       /* Kar */
     const P = pool('snow', 40 * k, () => ({ x: rnd(0, W), y: rnd(-H, H), r: rnd(.7, 2.4), v: rnd(10, 30), ph: rnd(0, 7) }));
     P.forEach((p, i) => {
-      p.y += p.v * s * (1 + p.r * .3); if (p.y > H + 4) { p.y = -4; p.x = rnd(0, W); }
-      ctx.fillStyle = fxi(i, P.length, .35 + p.r * .2, .6);
+      p.y += p.v * s * (1 + p.r * .3) * (.7 + E * .9 + BT * .8); if (p.y > H + 4) { p.y = -4; p.x = rnd(0, W); }
+      ctx.fillStyle = fxi(i, P.length, Math.min(1, .25 + p.r * .2 + E * .2 + BT * .35), .6);
       ctx.beginPath(); ctx.arc(p.x + Math.sin(t * .0012 + p.ph) * 8, p.y, p.r, 0, 7); ctx.fill();
     });
     para(0, H - 6, W, 6, 0, fxc(0, .12, .6));
@@ -499,20 +510,20 @@ function fx(pat, t, sp) {
   }
   else if (pat === 9) {       /* Okyanus: katmanlı dalgalar, bas ile yükselir */
     for (let j = 0; j < 4; j++) {
-      const base = H - 22 - j * 16 - B * 22, amp = 4 + j * 1.5 + B * 10;
+      const base = H - 22 - j * 16 - B * 22 - BT * 8, amp = 4 + j * 1.5 + B * 10 + BT * 6;
       ctx.beginPath(); ctx.moveTo(0, H);
       for (let x = 0; x <= W; x += 6) ctx.lineTo(x, base + Math.sin(x * (.025 - j * .004) + t * (.0012 + j * .0004) + j) * amp);
       ctx.lineTo(W, H); ctx.closePath();
-      ctx.fillStyle = fxi(j, 4, .16 - j * .025, -.6 + j * .12);
+      ctx.fillStyle = fxi(j, 4, .16 - j * .025 + BT * .08, -.6 + j * .12 + BT * .15);
       ctx.fill();
     }
   }
   else if (pat === 10) {      /* Kuzey ışığı */
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (let j = 0; j < 3; j++) {
-      const hgt = 50 + E * 60 + j * 10;
+      const hgt = 50 + E * 60 + BT * 25 + j * 10;
       const g = ctx.createLinearGradient(0, 0, 0, hgt);
-      g.addColorStop(0, fxi(j, 3, 0)); g.addColorStop(.6, fxi(j, 3, .14 + B * .12)); g.addColorStop(1, fxi(j, 3, 0));
+      g.addColorStop(0, fxi(j, 3, 0)); g.addColorStop(.6, fxi(j, 3, .1 + B * .14 + BT * .16)); g.addColorStop(1, fxi(j, 3, 0));
       ctx.fillStyle = g;
       for (let x = 0; x < W; x += 4) {
         const y = 30 + j * 18 + Math.sin(x * .018 + t * .0006 * (j + 1) + j * 2) * 22 + Math.sin(x * .05 - t * .001) * 6;
@@ -528,18 +539,18 @@ function fx(pat, t, sp) {
     const CH = '0123456789ABCDEF<>/*+=';
     P.forEach((p, i) => {
       if (i % (4 - k) && k < 3) return;
-      p.y += p.v * s; if (p.y - 120 > H) { p.y = rnd(-60, 0); p.v = rnd(40, 110); }
+      p.y += p.v * (.5 + E * 1.2 + BT * .9) * s; if (p.y - 120 > H) { p.y = rnd(-60, 0); p.v = rnd(40, 110); }
       for (let j = 0; j < 12; j++) {
         const y = p.y - j * 10; if (y < -10 || y > H + 10) continue;
         const c = CH[(Math.floor(y / 10) * 7 + i * 13 + Math.floor(t / 300) * (j === 0 ? 1 : 0)) % CH.length];
-        ctx.fillStyle = j === 0 ? fxi(i + 1, cols, .7, .6) : fxi(i, cols, .45 * (1 - j / 12));
+        ctx.fillStyle = j === 0 ? fxi(i + 1, cols, Math.min(1, .55 + BT * .45), .6 + BT * .3) : fxi(i, cols, (.3 + E * .2 + BT * .3) * (1 - j / 12));
         ctx.fillText(c, i * 10 + 5, y);
       }
     });
   }
   else if (pat === 12) {      /* Retro ufuk: güneş + perspektif ızgara, ızgara hızı basla artar */
     const hz = 150, cx = W / 2;
-    const sr = 46 + B * 8;
+    const sr = 46 + B * 8 + BT * 5;
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, hz); ctx.clip();
     const g = ctx.createLinearGradient(0, hz - sr * 2, 0, hz);
     g.addColorStop(0, fxc(1, .55)); g.addColorStop(1, fxc(0, .55));
@@ -547,8 +558,8 @@ function fx(pat, t, sp) {
     ctx.fillStyle = theme.bg0;
     for (let j = 0; j < 6; j++) ctx.fillRect(cx - sr, hz - 30 + j * 5 - j * j * .3, sr * 2, 1.5 + j * .6);
     ctx.restore();
-    FXS.gridOff = ((FXS.gridOff || 0) + s * (0.25 + B * 1.4)) % 1;
-    ctx.strokeStyle = fxc(0, .35); ctx.lineWidth = 1;
+    FXS.gridOff = ((FXS.gridOff || 0) + s * (0.25 + B * 1.4 + BT * 1.2)) % 1;
+    ctx.strokeStyle = fxc(0, Math.min(1, .25 + E * .2 + BT * .45)); ctx.lineWidth = 1 + BT;
     for (let j = 0; j < 12; j++) {
       const z = (j + FXS.gridOff) / 12, y = hz + Math.pow(z, 2.2) * (H - hz);
       ctx.globalAlpha = .3 + z * .7; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
@@ -560,10 +571,10 @@ function fx(pat, t, sp) {
   else if (pat === 13) {      /* Çiçek yaprakları */
     const P = pool('petal', 18 * k, () => ({ x: rnd(-20, W), y: rnd(-H, H), v: rnd(18, 34), r: rnd(0, 7), vr: rnd(-2, 2), sz: rnd(2.5, 4.5) }));
     P.forEach((p, i) => {
-      p.y += p.v * s; p.x += (14 + Math.sin(t * .001 + p.r) * 10) * s; p.r += p.vr * s;
+      p.y += p.v * (.7 + E * .7) * s; p.x += (14 + Math.sin(t * .001 + p.r) * 10 + BT * 50) * s; p.r += p.vr * (1 + BT * 3) * s;
       if (p.y > H + 8 || p.x > W + 8) { p.y = rnd(-20, -4); p.x = rnd(-40, W); }
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.scale(1, .55 + .45 * Math.sin(t * .003 + p.r));
-      ctx.fillStyle = fxi(i, P.length, .55, .1);
+      ctx.fillStyle = fxi(i, P.length, Math.min(1, .45 + E * .15 + BT * .35), .1 + BT * .25);
       ctx.beginPath(); ctx.ellipse(0, 0, p.sz, p.sz * .6, 0, 0, 7); ctx.fill();
       ctx.restore();
     });
@@ -572,7 +583,7 @@ function fx(pat, t, sp) {
     const Rg = pool('rings', 0, () => ({}));
     FXS.lastRing = FXS.lastRing || 0;
     /* her vuruşta iki halka: kalın ana halka ve biraz arkadan gelen ince, öbür renkte ikinci halka */
-    if ((R && beatHit) || (!R && now - FXS.lastRing > 700)) {
+    if (HIT || (!R && now - FXS.lastRing > 700)) {
       Rg.push({ r: 8, a: 1, w: 3 + k * 1.5, c: 0 }, { r: -26, a: 1.15, w: 1.5 + k * .6, c: 1 }); FXS.lastRing = now;
     }
     const cx = W * .62, cy = H * .5;
@@ -596,7 +607,7 @@ function fx(pat, t, sp) {
   }
   else if (pat === 15) {      /* Hiperuzay: merkezden kaçan yıldızlar, hız sesle */
     const P = pool('warp', 50 * k, () => ({ a: rnd(0, 7), d: rnd(2, 200), z: rnd(.5, 1.5) }));
-    const cx = W / 2, cy = H / 2, sp_ = 40 + E * 380;
+    const cx = W / 2, cy = H / 2, sp_ = 30 + E * 360 + BT * 520;
     ctx.lineWidth = 1.2;
     P.forEach((p, i) => {
       const d0 = p.d; p.d += sp_ * s * p.z * (p.d / 80 + .2);
@@ -606,22 +617,34 @@ function fx(pat, t, sp) {
       ctx.beginPath(); ctx.moveTo(cx + ca * d0, cy + sa_ * d0); ctx.lineTo(cx + ca * p.d, cy + sa_ * p.d); ctx.stroke();
     });
     const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 60);
-    g.addColorStop(0, fxc(0, .18 + E * .2)); g.addColorStop(1, fxc(0, 0));
+    g.addColorStop(0, fxc(0, Math.min(1, .12 + E * .2 + BT * .35))); g.addColorStop(1, fxc(0, 0));
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
   else if (pat === 16) {      /* Şimşek: güçlü vuruşta çakar */
-    const L = FXS.bolt || (FXS.bolt = { t: -9999, pts: [], next: 0 });
-    if ((R && beatHit && Math.random() < .35 && now - L.t > 900) || (!R && now > L.next)) {
-      L.t = now; L.next = now + rnd(2500, 5000);
-      L.pts = []; let x = rnd(60, W - 60), y = 0;
-      while (y < H * rnd(.5, .9)) { L.pts.push([x, y]); x += rnd(-18, 18); y += rnd(10, 22); }
+    /* vuruşlarda çakar: güçlü vuruşta hep, ötekilerde çoğu zaman; yanında dallar; çok sessiz kalırsa uzaktan çakma */
+    const L = FXS.bolt || (FXS.bolt = { t: -9999, pts: [], br: [], next: 0, pw: 1 });
+    const strong = HIT && FXS.imp > .7;
+    if ((HIT && now - L.t > 260 && (strong || Math.random() < .7)) || (R && PLAY_ON && E > .15 && now - L.t > 3500) || (!R && now > L.next)) {
+      L.t = now; L.next = now + rnd(2500, 5000); L.pw = R ? clamp(.55 + FXS.imp * .6, .55, 1.15) : 1;
+      L.pts = []; L.br = []; let x = rnd(40, W - 40), y = 0;
+      while (y < H * rnd(.55, .95)) {
+        L.pts.push([x, y]);
+        if (L.pts.length > 2 && Math.random() < .22) {   /* dal */
+          const b = [[x, y]]; let bx = x, by = y; const dir = Math.random() < .5 ? -1 : 1;
+          for (let q = 0; q < 4 + (Math.random() * 4 | 0); q++) { bx += dir * rnd(4, 16); by += rnd(8, 16); b.push([bx, by]); }
+          L.br.push(b);
+        }
+        x += rnd(-18, 18); y += rnd(10, 22);
+      }
     }
     const a = now - L.t;
     if (a < 420) {
-      const f = a < 60 ? 1 : a < 120 ? .3 : a < 180 ? .8 : (1 - (a - 180) / 240);
-      ctx.fillStyle = fxc(1, .12 * f, .7); ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = fxc(0, f, .65); ctx.lineWidth = 2; ctx.shadowColor = fxc(0); ctx.shadowBlur = 8;
+      const f = (a < 60 ? 1 : a < 120 ? .3 : a < 180 ? .8 : (1 - (a - 180) / 240)) * L.pw;
+      ctx.fillStyle = fxc(1, Math.min(1, .16 * f), .7); ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = fxc(0, Math.min(1, f), .65); ctx.lineWidth = 2 + L.pw; ctx.shadowColor = fxc(0); ctx.shadowBlur = 8;
       ctx.beginPath(); L.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+      ctx.lineWidth = 1; ctx.strokeStyle = fxc(0, Math.min(1, f * .7), .55);
+      L.br.forEach(b => { ctx.beginPath(); b.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); });
       ctx.shadowBlur = 0;
     }
     for (let j = 0; j < 3; j++) para(-60 + j * 140 + Math.sin(t * .0002 + j) * 30, -6, 180, 26 + j * 4, 0, 'rgba(0,0,0,.18)');
@@ -630,17 +653,18 @@ function fx(pat, t, sp) {
     const n = 16, v = bands(n, R ? lev : lev.map(() => .3));
     for (let i = 0; i < n; i++) {
       const hh = v[i] * H * .8, x = i * W / n;
-      para(x + 2, H - hh, W / n - 4, hh, hh * .15, fxi(i, n, .1));
+      para(x + 2, H - hh, W / n - 4, hh, hh * .15, fxi(i, n, .08 + BT * .14));
       para(x + 2, 0, W / n - 4, hh * .35, -hh * .05, fxi(i, n, .05));
     }
   }
   else if (pat === 18) {      /* Konfeti: vuruşta patlar */
     const P = pool('conf', 0, () => ({}));
-    const burst = (R && beatHit) || (!R && now - (FXS.lastConf || 0) > 900);
+    const burst = (HIT && now - (FXS.lastConf || 0) > 220) || (!R && now - (FXS.lastConf || 0) > 900);
     if (burst) {
       FXS.lastConf = now;
       const ox = rnd(40, W - 40);
-      for (let i = 0; i < 18 * k; i++) P.push({ x: ox, y: H + 4, vx: rnd(-100, 100), vy: rnd(-330, -200), r: rnd(0, 7), c: Math.random() < .5 ? 0 : 1, q: Math.random(), life: 0 });
+      const pw = R ? .6 + FXS.imp * .6 : 1;
+      for (let i = 0; i < 18 * k * pw; i++) P.push({ x: ox, y: H + 4, vx: rnd(-100, 100) * pw, vy: rnd(-330, -200) * (.75 + pw * .3), r: rnd(0, 7), c: Math.random() < .5 ? 0 : 1, q: Math.random(), life: 0 });
     }
     for (let i = P.length - 1; i >= 0; i--) {
       const p = P[i]; p.life += s; p.vy += 260 * s; p.x += p.vx * s; p.y += p.vy * s; p.r += 6 * s;
@@ -652,10 +676,10 @@ function fx(pat, t, sp) {
   else if (pat === 19) {      /* Duman: yavaş süzülen yumuşak bulutlar */
     const P = pool('smoke', 7 + 3 * k, () => ({ x: rnd(-60, W), y: rnd(20, H), r: rnd(40, 80), v: rnd(5, 14), ph: rnd(0, 7) }));
     P.forEach((p, i) => {
-      p.x += p.v * s; if (p.x - p.r > W) { p.x = -p.r; p.y = rnd(20, H); }
+      p.x += p.v * (.6 + E * 1.2 + BT * 1.5) * s; if (p.x - p.r > W) { p.x = -p.r; p.y = rnd(20, H); }
       const y = p.y + Math.sin(t * .0005 + p.ph) * 10;
       const g = ctx.createRadialGradient(p.x, y, 0, p.x, y, p.r);
-      g.addColorStop(0, fxi(i, P.length, .08, .35)); g.addColorStop(1, fxi(i, P.length, 0));
+      g.addColorStop(0, fxi(i, P.length, .05 + E * .06 + BT * .09, .35 + BT * .2)); g.addColorStop(1, fxi(i, P.length, 0));
       ctx.fillStyle = g; ctx.fillRect(p.x - p.r, y - p.r, p.r * 2, p.r * 2);
     });
   }
