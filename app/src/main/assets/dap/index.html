@@ -1340,6 +1340,55 @@ const SFX = (() => {
         air(.25, 1500, 8000, .1, 0, 'bandpass', 1.4); [1319, 1760, 2637].forEach((f, i) => bell(f, .32, .09, .05 + i * .05, 3.51, 1.8)); break;
       case 'err':    /* hata: iki alçak, uyumsuz nota */
         bell(392, .22, .13, 0, 1.41, 3, .4); bell(370, .22, .11, .09, 1.41, 3, .4); break;
+      case 'scratch': {   /* ıska: plak kayması, ileri sonra geri (süzgeçli gürültü + kayan ton) */
+        const t = ac.currentTime;
+        [[0, .12, 320, 2600], [.14, .30, 2600, 380]].forEach(([a, b, f0, f1]) => {
+          const n = ac.createBufferSource(); n.buffer = noiseBuf;
+          const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5;
+          bp.frequency.setValueAtTime(f0, t + a); bp.frequency.exponentialRampToValueAtTime(f1, t + b);
+          const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0 * .2, t + a); o.frequency.exponentialRampToValueAtTime(f1 * .2, t + b);
+          const og = ac.createGain(); og.gain.value = .15; o.connect(og);
+          const g = ac.createGain(); g.gain.setValueAtTime(0, t + a); g.gain.linearRampToValueAtTime(.5, t + a + (b - a) / 2); g.gain.linearRampToValueAtTime(0, t + b);
+          n.connect(bp); bp.connect(g); og.connect(g); g.connect(dry);
+          n.start(t + a, Math.random() * .2); n.stop(t + b + .01); o.start(t + a); o.stop(t + b + .01);
+        });
+        break;
+      }
+      case 'clap_s': case 'clap_l': {   /* alkış: rastgele el çırpmaları; büyükte yoğun ve ıslıklı */
+        const big = name === 'clap_l', dur = big ? 3.5 : 2.1, rate = big ? 60 : 32, t = ac.currentTime;
+        for (let k = 0; k < dur * rate; k++) {
+          const at = Math.random() * dur, env = Math.min(1, at / .35) * Math.min(1, (dur - at) / .9);
+          if (env <= 0 || Math.random() > env) continue;
+          const n = ac.createBufferSource(); n.buffer = noiseBuf;
+          const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100 + Math.random() * 1900; bp.Q.value = 1.3;
+          const g = ac.createGain(), len = .012 + Math.random() * .02, v = .25 + Math.random() * .3;
+          g.gain.setValueAtTime(v, t + at); g.gain.exponentialRampToValueAtTime(.001, t + at + len * 1.5);
+          n.connect(bp); bp.connect(g); g.connect(dry); n.start(t + at, Math.random() * .5); n.stop(t + at + len * 1.6);
+        }
+        if (big) for (let w = 0; w < 2; w++) {
+          const o = ac.createOscillator(), g = ac.createGain(), a = t + .5 + w * .9;
+          o.frequency.setValueAtTime(1700, a); o.frequency.linearRampToValueAtTime(2600, a + .3); o.frequency.linearRampToValueAtTime(2300, a + .45);
+          g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(.07, a + .1); g.gain.linearRampToValueAtTime(0, a + .45);
+          o.connect(g); g.connect(dry); o.start(a); o.stop(a + .5);
+        }
+        break;
+      }
+      case 'boo': {   /* yuhalama: birkaç kişilik alçak "uuu" */
+        const t = ac.currentTime, dur = 2;
+        const f1 = ac.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 420; f1.Q.value = 3;
+        const f2 = ac.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 820; f2.Q.value = 4;
+        const g2 = ac.createGain(); g2.gain.value = .35; f2.connect(g2);
+        const m = ac.createGain(); f1.connect(m); g2.connect(m); m.connect(dry);
+        for (let v = 0; v < 5; v++) {
+          const st = t + v * .05, f0 = 100 + v * 11 + Math.random() * 6;
+          const o = ac.createOscillator(); o.type = 'sawtooth';
+          o.frequency.setValueAtTime(f0, st); o.frequency.linearRampToValueAtTime(f0 * .88, t + dur);
+          const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 4.5 + v * .4; lg.gain.value = f0 * .012; lfo.connect(lg); lg.connect(o.frequency);
+          const g = ac.createGain(); g.gain.setValueAtTime(0, st); g.gain.linearRampToValueAtTime(.12, st + .25); g.gain.setValueAtTime(.12, t + dur - .5); g.gain.linearRampToValueAtTime(0, t + dur);
+          o.connect(g); g.connect(f1); g.connect(f2); o.start(st); lfo.start(st); o.stop(t + dur + .05); lfo.stop(t + dur + .05);
+        }
+        break;
+      }
       case 'save':   /* kaydedildi: üç notalı parıltı */
         [1568, 2093, 3136].forEach((f, i) => bell(f, .45, .11, i * .07, 3.51, 2)); air(.4, 4000, 11000, .05, .12, 'highpass', .7, 1); break;
     }
@@ -2205,7 +2254,7 @@ function frame(ts) {
 }
 
 /* ================= hile modu oyunları (cihazdaki ui/games.c ile aynı) ================= */
-const GM_NAME = ['Pırasa Kırıcı', 'Matkap Treni', 'Yıldız Kalkanı', 'Plak', 'Arena Futbolu'];
+const GM_NAME = ['Pırasa Kırıcı', 'Matkap Treni', 'Yıldız Kalkanı', 'Gece Seti', 'Arena Futbolu'];
 const GM_WHO = ['Hatsune Miku', 'Kasane Teto', 'Seraphine', 'DJ Sona', 'Rocket League'];
 const GM_HOW = [
   ['Teker: raketi kaydır (Önceki/Sonraki: büyük adım)', 'Tamam: pırasayı fırlat', 'Tuğlaları kır, düşen güçlendirmeleri raketle yakala'],
@@ -2243,7 +2292,18 @@ const frnd = (a, b) => a + (b - a) * Math.random();
 function Game(game, opt) {
   const g = { game, state: 0, tState: now, score: 0, lives: 0, level: 1, rec: false, shake: 0, sh: [] };
   const shards = (x, y, n, c, sp) => { for (let i = 0; i < n && g.sh.length < 64; i++) { const a = frnd(0, 6.283), v = frnd(sp * .3, sp); g.sh.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - sp * .3, life: 0, max: frnd(.35, .8), c }); } };
-  const over = () => { if (game === 3) djStop(); g.state = 2; g.tState = now; g.rec = g.score > GM_HS[game]; if (g.rec) { GM_HS[game] = g.score; gmSave(); SFX.play('save'); } else SFX.play(g.songDone ? 'ok' : 'err'); };
+  const over = () => {
+    if (game === 3) djStop();
+    g.state = 2; g.tState = now; g.rec = g.score > GM_HS[game];
+    if (g.rec) { GM_HS[game] = g.score; gmSave(); }
+    if (game === 3) {   /* Gece Seti: canın dolu kaldığı süre ve en uzun komboya göre az ya da çok alkış; can biterse yuhalama */
+      if (g.health <= 0) SFX.play('boo');
+      else if (!g.songDone) SFX.play('err');
+      else { const full = g.playT > 1 ? g.fullT / g.playT : 0, lv = .5 * full + .5 * Math.min(1, g.maxCombo / 80); SFX.play(lv > .45 || g.rec ? 'clap_l' : 'clap_s'); }
+      return;
+    }
+    SFX.play(g.rec ? 'save' : 'err');
+  };
 
   /* ---- 0 Pırasa Kırıcı ---- */
   const ROW = [[232, 82, 152], [57, 197, 187], [120, 222, 210], [255, 150, 196], [30, 150, 150]];
@@ -2643,6 +2703,8 @@ function Game(game, opt) {
     }
     g.nt.push({ t, lane, hit: false });
   };
+  /* ıska: plak kayması sesi ve müzik bir anlık kısılıp geri gelir (ritim oyunlarındaki gibi) */
+  const djMissFx = () => { if (now - g.missSfx < 140) return; g.missSfx = now; SFX.play('scratch'); duck(); };
   const judge = lane => {
     g.laneT[lane] = now; g.actL = lane; g.actT = now;
     /* uzun nota (scratch) tek çevirmeyle başlar, gerisi kendiliğinden akar; sürerken aynı yöne çevirmek ekstra puan, ceza yok */
@@ -2658,12 +2720,12 @@ function Game(game, opt) {
       g.combo++; g.maxCombo = Math.max(g.maxCombo, g.combo);
       g.score += pts * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.health = Math.min(1, g.health + .03);
       shards(LX[lane], HITY, 8, LC[lane], 110);
-    } else { word = 'ISKA'; g.combo = 0; g.health -= .03; }
+    } else { word = 'ISKA'; g.combo = 0; g.health -= .03; djMissFx(); }
     g.pop = { s: word, t: now, lane, c: ok ? LC[lane] : [150, 150, 160] };
     if (g.health <= 0) over();
   };
   const dj = {
-    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9, -1e9, -1e9]; g.diff = (S.djDiff ?? 1) % 3; g.lanes = DJ_LANES[g.diff]; djLayout(g.diff); g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; g.ivs = []; g.beatN = 0; g.bar = null; g.spinUntil = 0; g.lastSpin = now; g.eLong = 0; g.spinFx = -1e9; },
+    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9, -1e9, -1e9]; g.diff = (S.djDiff ?? 1) % 3; g.lanes = DJ_LANES[g.diff]; djLayout(g.diff); g.fullT = 0; g.playT = 0; g.missSfx = -1e9; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; g.ivs = []; g.beatN = 0; g.bar = null; g.spinUntil = 0; g.lastSpin = now; g.eLong = 0; g.spinFx = -1e9; },
     key(k) {
       /* kolay: yalnız teker · normal: Geri dışında her tuş BAS · zor: Önceki ve Sonraki kendi şeridinde */
       if (k === 'up') { g.vspin = -9; judge(0); }
@@ -2725,6 +2787,7 @@ function Game(game, opt) {
         g.genT += g.period;
       }
       g.eLong += (energy - g.eLong) * Math.min(1, dt * .8);
+      if (g.songK !== null) { g.playT += dt; if (g.health >= .999) g.fullT += dt; }
       for (let i = g.nt.length - 1; i >= 0; i--) {
         const n = g.nt[i];
         if (n.len && n.hold && !n.done) {   /* uzun nota (scratch): başı yakalandıysa sonuna kadar kendiliğinden akar, sonunda bonus */
@@ -2734,7 +2797,7 @@ function Game(game, opt) {
         if (n.broke) { if (now - n.broke > 300) g.nt.splice(i, 1); continue; }
         if (n.gone) { if (now - n.gone > 260) g.nt.splice(i, 1); }
         else if (n.hit && now > n.t + 120) g.nt.splice(i, 1);
-        else if (!n.hit && now > n.t + WIN) { g.nt.splice(i, 1); g.combo = 0; g.health -= .06; g.pop = { s: 'KAÇTI', t: now, lane: n.lane, c: [150, 150, 160] }; if (g.health <= 0) { over(); return; } }
+        else if (!n.hit && now > n.t + WIN) { g.nt.splice(i, 1); g.combo = 0; g.health -= .06; djMissFx(); g.pop = { s: 'KAÇTI', t: now, lane: n.lane, c: [150, 150, 160] }; if (g.health <= 0) { over(); return; } }
       }
       g.vspin *= Math.exp(-dt * 4); g.vang += dt * ((P.playing ? 1.4 + energy * 3 : .15) + g.vspin);
     },
@@ -3111,6 +3174,7 @@ function Game(game, opt) {
 }
 /* ---- Plak (DJ Sona) şarkı seçimi: girince çalan şarkı durur, seçilen şarkıyla oyun başlar, çıkınca eski şarkı kaldığı yerden devam eder ---- */
 let DJS = null;
+function duck() { if (typeof LIVE !== 'undefined' && LIVE.on) Bridge('duck'); }   /* müziği bir anlık kıs (telefonda) */
 const songKey = () => LIVE.on ? 'k:' + (LIVE.key || '') : P.pl + ':' + P.i;
 const djStarted = (tr, at) => !LIVE.on ? cur() === tr : (cur().t === tr.t || (DJS && LIVE.key !== DJS.k0) || (now - at > 700 && LIVE.posNow() < 3));
 function djEnter() { DJS = { was: P.playing, pl: P.pl, i: P.i, pos: P.pos, k0: LIVE.key }; if (LIVE.on) Bridge('gameEnter'); P.playing = false; }
@@ -3119,7 +3183,7 @@ function djStop() { if (LIVE.on) Bridge('gameStop'); P.playing = false; }
 function djExit() { const r = DJS; DJS = null; if (LIVE.on) { Bridge('gameExit'); return; } if (!r || !r.was) return; P.pl = r.pl; P.i = r.i; P.pos = r.pos; P.playing = true; }
 function DjPick() {
   djEnter();
-  const s = List('Plak', 'ÇALMA LİSTESİ SEÇ', () => PLS.map(p => ({ a: p.n, b: p.tr.length + ' şarkı' })), i => { if (PLS[i].tr.length) go(DjSongs(i)); }, { hint: 'BAS: SEÇ   GERİ: OYUNLAR' });
+  const s = List('Gece Seti', 'ÇALMA LİSTESİ SEÇ', () => PLS.map(p => ({ a: p.n, b: p.tr.length + ' şarkı' })), i => { if (PLS[i].tr.length) go(DjSongs(i)); }, { hint: 'BAS: SEÇ   GERİ: OYUNLAR' });
   s.onLeave = djExit;
   return s;
 }

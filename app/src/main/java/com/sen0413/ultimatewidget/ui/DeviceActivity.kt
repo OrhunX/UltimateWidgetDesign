@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -76,6 +78,10 @@ class DeviceActivity : Activity() {
         val positionMs: Long,
     )
     private var resume: Resume? = null
+    private var duckRequest: AudioFocusRequest? = null
+    private val unduck = Runnable {
+        duckRequest?.let { (getSystemService(Context.AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(it) }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -246,6 +252,19 @@ class DeviceActivity : Activity() {
                 var n = 0
                 while (HubController.state.value.repeat != want && n++ < 3) HubController.cycleRepeat()
             }
+        }
+
+        /** Missed note in the rhythm game: the music dips for a moment, like in rhythm games.
+         *  A short "may duck" audio focus makes the system lower whatever is playing, then it comes back. */
+        @JavascriptInterface
+        fun duck() = runOnUiThread {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val req = duckRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .build().also { duckRequest = it }
+            am.requestAudioFocus(req)
+            web.removeCallbacks(unduck)
+            web.postDelayed(unduck, 140)
         }
 
         /** Seeking with the wheel while PLAY is held: the phone's player jumps there. */
