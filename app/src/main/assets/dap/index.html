@@ -2694,37 +2694,6 @@ function Game(game, opt) {
     if (l === g.runLane) g.runN++; else { g.runLane = l; g.runN = 1; }
     return l;
   };
-  /* ---- davul: tuşla vurulan notalar şarkının bateri vuruşlarından gelir (rastgele değil) ----
-     kick (bas) → kırmızı BAS, trampet (orta, gürültülü) → zorda yeşil Önceki / normalde BAS, hi-hat/zil (tiz) → zorda sarı Sonraki.
-     Nota 1,4 sn önceden üretildiği için bir ölçü (4 vuruş) önceki aynı yer dinlenir: bateri ölçü ölçü tekrar ettiğinden
-     sabit ritimli bir yerde her vuruş kendi notasını alır; davul deseni değişince yeni desen bir ölçü sonra notalara geçer. */
-  const DRUMS = [[0, 4, .04], [12, 26, .035], [42, 64, .03]];   /* bant aralığı, en küçük sıçrama */
-  const djDrums = dt => {
-    if (!g.dr) g.dr = DRUMS.map(() => ({ env: 0, ref: .1, t: -1e9 }));
-    DRUMS.forEach(([a, b, mn], ty) => {
-      let x = 0; for (let k = a; k < b; k++) x += lev[k]; x /= b - a;
-      const d = g.dr[ty], on = x - d.env;
-      d.env += (x - d.env) * Math.min(1, dt * 9); d.ref += (x - d.ref) * Math.min(1, dt * .5);
-      if ((on > Math.max(mn, d.ref * .22) || (ty === 0 && beatHit)) && now - d.t > 90) { d.t = now; g.ons.push({ t: now, ty, v: on / Math.max(.05, d.ref) }); }
-    });
-    while (g.ons.length && now - g.ons[0].t > 6000) g.ons.shift();
-  };
-  const drumAt = T => {   /* -1 yok, 0 kick, 1 trampet, 2 hi-hat; öncelik kick > trampet > hi-hat */
-    let src = T - 4 * g.period; if (src > now - 40) src -= 4 * g.period;
-    const w = g.period / 4; let best = -1, bp = -1;
-    for (const o of g.ons) if (Math.abs(o.t - src) <= w) { const pr = 3 - o.ty + Math.min(.9, o.v * .1); if (pr > bp) { bp = pr; best = o.ty; } }
-    return best;
-  };
-  const drumsOn = () => g.ons.some(o => o.ty < 2 && now - o.t < 4000);   /* son 4 sn'de kick ya da trampet var mı */
-  /* çevirme notaları: yön tizler/ortalar dengesine göre, biraz rastgele (bilerek) */
-  const rotLane = () => {
-    let mi = 0, hi = 0;
-    for (let b = 8; b < 28; b++) mi += lev[b]; for (let b = 28; b < NB; b++) hi += lev[b];
-    let l = hi / 36 * 2.2 + frnd(0, .25) > mi / 20 * 1.4 + frnd(0, .25) ? 0 : 2;
-    if (l === g.rotRun && g.rotN >= 3) l = 2 - l;
-    if (l === g.rotRun) g.rotN++; else { g.rotRun = l; g.rotN = 1; }
-    return l;
-  };
   /* DJ ekipmanı gibi: aynı yöne art arda gelen çevirmeler tek bir uzun notada (scratch) birleşir;
      başında bir kez çevirmek yeter. BAS notaları ayrı kalır */
   const djAdd = (t, lane) => {
@@ -2758,7 +2727,7 @@ function Game(game, opt) {
     if (g.health <= 0) over();
   };
   const dj = {
-    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9, -1e9, -1e9]; g.diff = (S.djDiff ?? 1) % 3; g.lanes = DJ_LANES[g.diff]; djLayout(g.diff); g.fullT = 0; g.playT = 0; g.missSfx = -1e9; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; g.ivs = []; g.beatN = 0; g.bar = null; g.spinUntil = 0; g.lastSpin = now; g.eLong = 0; g.spinFx = -1e9; g.eRef = .25; g.ons = []; g.dr = null; g.rotRun = -1; g.rotN = 0; },
+    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9, -1e9, -1e9]; g.diff = (S.djDiff ?? 1) % 3; g.lanes = DJ_LANES[g.diff]; djLayout(g.diff); g.fullT = 0; g.playT = 0; g.missSfx = -1e9; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; g.ivs = []; g.beatN = 0; g.bar = null; g.spinUntil = 0; g.lastSpin = now; g.eLong = 0; g.spinFx = -1e9; g.eRef = .25; },
     key(k) {
       /* kolay: yalnız teker · normal: Geri dışında her tuş BAS · zor: Önceki ve Sonraki kendi şeridinde */
       if (k === 'up') { g.vspin = -9; judge(0); }
@@ -2793,7 +2762,6 @@ function Game(game, opt) {
       if (!live) g.period += (545 - g.period) * Math.min(1, dt);
       /* nota yalnızca müzik duyulurken gelir; sessizlik başlayınca yoldaki notalar cezasız söner */
       /* ses seviyesi şarkının kendi yüksekliğine göre (göreli): giriş, çıkış ve sessiz yerler kendiliğinden seyrekleşir */
-      if (g.songK !== null && P.playing) djDrums(dt);
       if (g.songK !== null) g.eRef += (energy - g.eRef) * Math.min(1, dt * (energy > g.eRef ? 2 : .04));
       const rel = energy / Math.max(.15, g.eRef);
       const nearEnd = g.song && g.song.d > 5 && P.pos > g.song.d - (DJT / 1000 + 1.2);   /* son saniyelerde yeni nota yok */
@@ -2818,20 +2786,9 @@ function Game(game, opt) {
           }
         }
         if (g.genT >= g.spinUntil && g.nt.length < 40) {
-          const k = g.bar ? g.bar[bi] : 1, drums = drumsOn();
-          for (const sub of [0, .5]) {
-            const T = g.genT + sub * g.period, want = sub === 0 ? (k === 1 || k === 2) : (k === 2 || k === 3);
-            let lane = -1;
-            if (drums) {
-              const d = drumAt(T);
-              if (g.diff === 0) { if (d === 0 || d === 1 || want) lane = rotLane(); }                 /* kolay: davul vuruşları çevirme olur */
-              else if (d === 0 || (d === 1 && g.diff === 1)) lane = 1;                                /* kick (normalde trampet de) → BAS */
-              else if (d === 1) lane = 3;                                                             /* zor: trampet → Önceki */
-              else if (d === 2 && g.diff === 2 && rel > .8 && sub === .5) lane = 4;                  /* zor: yoğun yerde hi-hat → Sonraki */
-              else if (want) lane = rotLane();                                                        /* davulsuz yer: çevirme */
-            } else if (want) lane = g.diff === 0 ? rotLane() : pickLane();                           /* şarkıda davul yoksa eski usul */
-            if (lane >= 0 && g.nt.length < 40) djAdd(T, lane);
-          }
+          const k = g.bar ? g.bar[bi] : 1;
+          if (k === 1 || k === 2) djAdd(g.genT, bi === 0 && bass > .45 && g.diff ? 1 : pickLane());
+          if ((k === 2 || k === 3) && g.nt.length < 40) djAdd(g.genT + g.period / 2, pickLane());
         }
         g.beatN++;
         g.genT += g.period;
