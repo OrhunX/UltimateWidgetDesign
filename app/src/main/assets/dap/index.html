@@ -2619,14 +2619,20 @@ function Game(game, opt) {
     if (l === g.runLane) g.runN++; else { g.runLane = l; g.runN = 1; }
     return l;
   };
+  /* DJ ekipmanı gibi: aynı yöne art arda gelen çevirmeler tek bir uzun notada (scratch) birleşir;
+     başında bir kez çevirmek yeter. BAS notaları ayrı kalır */
+  const djAdd = (t, lane) => {
+    const last = g.nt.length ? g.nt[g.nt.length - 1] : null;
+    if (lane !== 1 && last && last.lane === lane && !last.hit && !last.hold && t - (last.t + (last.len || 0)) <= g.period * 1.01 && t - last.t <= g.period * 4) {
+      last.len = t - last.t; return;
+    }
+    g.nt.push({ t, lane, hit: false });
+  };
   const judge = lane => {
     g.laneT[lane] = now; g.actL = lane; g.actT = now;
-    /* uzun çevirme notası tutuluyorsa: aynı yöne her adım puan, ters yön ya da bas kırar */
-    const sp = g.nt.find(n => n.len && n.hold && !n.done);
-    if (sp) {
-      if (lane === sp.lane) { sp.tick = now; g.score += 40 * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.spinFx = now; if (Math.random() < .5) shards(LX[lane], HITY, 2, LC[lane], 70); return; }
-      sp.done = true; sp.broke = now; g.combo = 0; g.pop = { s: 'KOPTU', t: now, lane: sp.lane, c: [150, 150, 160] };
-    }
+    /* uzun nota (scratch) tek çevirmeyle başlar, gerisi kendiliğinden akar; sürerken aynı yöne çevirmek ekstra puan, ceza yok */
+    const sp = g.nt.find(n => n.len && n.hold && !n.done && n.lane === lane);
+    if (sp) { g.score += 20 * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.spinFx = now; if (Math.random() < .5) shards(LX[lane], HITY, 2, LC[lane], 70); return; }
     let best = null, bd = 1e9;
     g.nt.forEach(n => { if (!n.hit && !n.gone && !n.hold && !n.done && n.lane === lane) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } });
     let word, pts = 0, ok = best && bd <= WIN;
@@ -2684,16 +2690,17 @@ function Game(game, opt) {
           const PATS = dens > .75 ? [[1, 2, 1, 2], [2, 2, 1, 2], [2, 1, 2, 2], [1, 2, 2, 3]] : dens > .45 ? [[1, 1, 1, 1], [1, 2, 1, 1], [1, 1, 2, 1], [1, 0, 1, 2]] : dens > .2 ? [[1, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 0]] : [[1, 0, 0, 0], [1, 0, 1, 0]];
           /* iki ölçüde bir aynı desen tekrar eder: şarkı gibi tekrar eden bir his */
           g.bar = (g.bar && (g.beatN / 4 | 0) % 2 === 1) ? g.bar : PATS[Math.random() * PATS.length | 0];
+          /* çevirme zinciri: aynı yönde art arda notalar (her biri tek adım), birbirine bağlı çizilir */
           if (live && g.eLong > .42 && now - g.lastSpin > 7000 && g.genT > g.spinUntil && Math.random() < .35) {
-            const nb = Math.random() < .5 ? 2 : 4, ln = Math.random() < .5 ? 0 : 2;
-            g.nt.push({ t: g.genT, lane: ln, hit: false, len: g.period * nb });
-            g.spinUntil = g.genT + g.period * (nb + 1); g.lastSpin = now + DJT;
+            const nb = Math.random() < .5 ? 2 : 4, ln = Math.random() < .5 ? 0 : 2, sub = energy > .55 ? .5 : 1, cnt = Math.round(nb / sub), cid = (g.chainN = (g.chainN || 0) + 1);
+            for (let q = 0; q < cnt && g.nt.length < 40; q++) g.nt.push({ t: g.genT + q * g.period * sub, lane: ln, hit: false, ch: cid });
+            g.spinUntil = g.genT + g.period * (nb + .5); g.lastSpin = now + DJT;
           }
         }
         if (g.genT >= g.spinUntil && g.nt.length < 40) {
           const k = g.bar ? g.bar[bi] : 1;
-          if (k === 1 || k === 2) g.nt.push({ t: g.genT, lane: bi === 0 && bass > .45 ? 1 : pickLane(), hit: false });
-          if ((k === 2 || k === 3) && g.nt.length < 40) g.nt.push({ t: g.genT + g.period / 2, lane: pickLane(), hit: false });
+          if (k === 1 || k === 2) djAdd(g.genT, bi === 0 && bass > .45 ? 1 : pickLane());
+          if ((k === 2 || k === 3) && g.nt.length < 40) djAdd(g.genT + g.period / 2, pickLane());
         }
         g.beatN++;
         g.genT += g.period;
@@ -2701,9 +2708,8 @@ function Game(game, opt) {
       g.eLong += (energy - g.eLong) * Math.min(1, dt * .8);
       for (let i = g.nt.length - 1; i >= 0; i--) {
         const n = g.nt[i];
-        if (n.len && n.hold && !n.done) {   /* uzun çevirme: durursan kopar, sonuna kadar çevirirsen bonus */
+        if (n.len && n.hold && !n.done) {   /* uzun nota (scratch): başı yakalandıysa sonuna kadar kendiliğinden akar, sonunda bonus */
           if (now >= n.t + n.len) { n.done = true; n.hit = true; n.t = now; g.combo++; g.maxCombo = Math.max(g.maxCombo, g.combo); g.score += 300 * (1 + (g.combo > 30 ? 3 : g.combo / 10 | 0)); g.health = Math.min(1, g.health + .05); g.pop = { s: 'TAMAM!', t: now, lane: n.lane, c: LC[n.lane] }; shards(LX[n.lane], HITY, 12, LC[n.lane], 130); }
-          else if (now - n.tick > 480) { n.done = true; n.broke = now; g.combo = 0; g.pop = { s: 'KOPTU', t: now, lane: n.lane, c: [150, 150, 160] }; }
           continue;
         }
         if (n.broke) { if (now - n.broke > 300) g.nt.splice(i, 1); continue; }
@@ -2763,8 +2769,18 @@ function Game(game, opt) {
         gRect(x - 2, y1, 4, Math.max(0, y0 - y1), GW, (act ? .7 : .35) * fa);
         for (let yy = y0 - 14; yy > y1 + 4; yy -= 18) dj.icon(l, x, yy, 11, GW, .55 * fa);
         gCirc(x, y1, 7, LC[l], fa);
-        if (act) { gGlow(x, HITY + oy, 30 + (now - g.spinFx < 120 ? 12 : 0), LC[l], .55); T('ÇEVİR!', x, HITY + 30 + oy, { f: FA, size: 11, al: 'center', sk: .15, c: gc(LC[l], .9 + .1 * Math.sin(now * .02)), stroke: 2, sc: '#000' }); }
+        if (act) gGlow(x, HITY + oy, 30 + (now - g.spinFx < 120 ? 12 : 0) + 6 * Math.sin(now * .02), LC[l], .55);
         else if (!n.done) { gGlow(x, y0, 20, LC[l], .45); gCirc(x, y0, 13, LC[l]); gCirc(x, y0, 10, gsc(LC[l], .5)); dj.icon(l, x, y0, 16, GW, 1); }
+      });
+      /* zincir notaları arasındaki bağ: sıradaki notaya kadar kalın şerit */
+      g.nt.forEach(n => {
+        if (!n.ch || n.hit || n.gone) return;
+        const nx = g.nt.find(m => m.ch === n.ch && m.t > n.t && !m.gone && !(m.hit && now > m.t + 60));
+        if (!nx) return;
+        const x = LX[n.lane] + ox, ya = yAt(n.t), yb = Math.max(TOPY + oy, yAt(nx.t));
+        if (ya < TOPY - 10) return;
+        gRect(x - 5, yb, 10, Math.max(0, ya - yb), LC[n.lane], .3);
+        gRect(x - 1.5, yb, 3, Math.max(0, ya - yb), GW, .45);
       });
       g.nt.forEach(n => {
         if (n.len) return;
