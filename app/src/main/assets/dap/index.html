@@ -936,11 +936,13 @@ const P = { pl: 0, i: 11, pos: 84, playing: true, vol: 32 };
 const S = {   /* ayarlar */
   out: 'Kulaklık', spkMax: 70, bright: 80, scrOff: '30 sn', sleep: 'Kapalı', anim: 'Tam', clock: '24 saat',
   shuffle: 'Kapalı', repeat: 'Liste', gapless: 'Açık', wifi: null, wifiOn: true, btOn: true, boost: false, sfx: 'Açık', sfxVol: 60, pack: 'Dahili',
-  clockSt: 'Klasik', menuSt: 'Klasik', hsens: 5, djDiff: 1, offline: 'Kapalı',
+  clockSt: 'Klasik', menuSt: 'Klasik', hsens: 5, djDiff: 1, covSt: 'Plak', ncovSt: 'Plak', offline: 'Kapalı',
 };
 /* tema hassasiyeti (1..10, 5 varsayılan): bas sıçraması bu eşiği aşınca vuruş sayılır */
 const hitThr = () => .035 * Math.pow(1.25, 5 - (S.hsens || 5));
 const CLOCK_STYLES = ['Klasik', 'Dikey', 'Takvim', 'Dijital'], MENU_STYLES = ['Klasik', 'Çapraz', 'Tekerlek'];
+const COV_STYLES = ['Plak', 'CD', 'Yuvarlak', 'Klasik', 'Polaroid'];   /* ilk üçü yuvarlak: çalarken döner */
+const covRound = st => COV_STYLES.indexOf(st || S.covSt) <= 2 && COV_STYLES.indexOf(st || S.covSt) >= 0;
 const cur = () => LIVE.tr || (LIVE.data ? IDLE : ((PLS[P.pl] && PLS[P.pl].tr[P.i]) || IDLE));
 function nextTrack(auto) { if (LIVE.on) { if (!auto) { LIVE.label = 'Sonraki'; Bridge('next'); } return; } P.i = (P.i + 1) % PLS[P.pl].tr.length; P.pos = 0; P.chAt = now; if (!DJS) trackToast(auto ? 'Şimdi çalıyor' : 'Sonraki'); }
 function prevTrack() { if (LIVE.on) { LIVE.label = 'Önceki'; Bridge('prev'); return; } if (P.pos > 3) { P.pos = 0; return; } P.i = (P.i - 1 + PLS[P.pl].tr.length) % PLS[P.pl].tr.length; P.pos = 0; P.chAt = now; trackToast('Önceki'); }
@@ -1163,7 +1165,7 @@ function drawViz(r, c, t, en = 1) {
     }
     ctx.save(); ctx.rotate(P.playing ? t * .0006 : 0);
     ctx.beginPath(); ctx.arc(0, 0, r0, 0, 7); ctx.clip();
-    vinyl(coverOf(cur(), 80), 0, 0, r0);
+    if (covRound()) songCover(S.covSt, coverOf(cur(), 80), 0, 0, r0 * 2); else ctx.drawImage(coverOf(cur(), 80), -r0, -r0, r0 * 2, r0 * 2);
     ctx.restore();
     ctx.lineWidth = 2; ctx.strokeStyle = sec; ctx.beginPath(); ctx.arc(0, 0, r0, 0, 7); ctx.stroke();
     ctx.restore();
@@ -1589,30 +1591,44 @@ function List(title, sub, rowsFn, onOk, opt = {}) {
     s.scroll = lerp(s.scroll, target, 1 - Math.pow(.0005, dt / 1000));
     ctx.save(); ctx.beginPath(); ctx.rect(0, 48, W, 174); ctx.clip();
     const f0 = Math.floor(s.scroll);
+    /* seçili satır büyür (ortasından); üst ve alt satırlar biraz açılır */
+    const gp = clamp(eBack((now - s.selAt) / 260), 0, 1.2), gk = 1 + .16 * gp;
     for (let i = f0 - 1; i < f0 + 7; i++) {
       if (i < 0 || i >= rows.length) continue;
       const r = rows[i], sel = i === s.sel, rel = i - s.scroll;
-      const y = 54 + rel * 34;
+      const y = 54 + rel * 34 + (i < s.sel ? -3 * gp : i > s.sel ? 3 * gp : 0);
       const en = eBack((e - 90 - (i - f0) * 45) / 380);
       const x = 12 + rel * 4 + (1 - en) * 260;
       const num = String(i + 1).padStart(2, '0');
+      const hasCov = !!(r.cv || r.pl), rx = hasCov ? 268 : 308, maxa = r.r ? (hasCov ? 150 : 168) : (hasCov ? 205 : 230);
+      const k = sel ? gk : 1, yc = y + 14;
       if (sel) {
-        const p = eBack((now - s.selAt) / 220);
-        para(x + 6, y + 4, W - x + 10, 28, 9, theme.acc2);
-        para(x - 4 * p, y, W - x + 10, 28, 9, '#fff');
-        T(num, x + 8, y + 22, { f: FA, size: 20, sk: .2, c: theme.acc, stroke: 3, sc: theme.ink });
-        T(r.a, x + 38, y + 15, { f: FA, size: 15, sk: .15, c: theme.ink, max: r.r ? 168 : 230 });
-        if (r.b) T(r.b, x + 38, y + 26, { size: 10.5, it: true, c: 'rgba(0,0,0,.6)', max: 200 });
-        if (r.r) T(r.r, 308, y + 19, { f: FA, size: 15, al: 'right', sk: .15, c: theme.ink });
+        const p = eBack((now - s.selAt) / 220), yt = yc - 14 * k;
+        para(x + 6, yt + 4 * k, W - x + 10, 28 * k, 9, theme.acc2);
+        para(x - 4 * p, yt, W - x + 10, 28 * k, 9, '#fff');
+        T(num, x + 8, yt + 22 * k, { f: FA, size: 20 * k, sk: .2, c: theme.acc, stroke: 3, sc: theme.ink });
+        T(r.a, x + 38 * k, yt + 15 * k, { f: FA, size: 15 * k, sk: .15, c: theme.ink, max: maxa - 38 * (k - 1) });
+        if (r.b) T(r.b, x + 38 * k, yt + 26 * k, { size: 10.5 * k, it: true, c: 'rgba(0,0,0,.6)', max: 200 - 38 * (k - 1) });
+        if (r.r) T(r.r, rx, yt + 19 * k, { f: FA, size: 15 * k, al: 'right', sk: .15, c: theme.ink });
       } else {
         para(x, y + 1, W - x + 10, 26, 8, 'rgba(0,0,0,.35)');
         para(x, y + 1, 4, 26, 8, acc(.8));
         T(num, x + 12, y + 20, { size: 13, it: true, c: acc(.8) });
-        T(r.a, x + 38, y + 15, { f: FA, size: 14, sk: .15, c: 'rgba(255,255,255,.9)', max: r.r ? 168 : 230 });
+        T(r.a, x + 38, y + 15, { f: FA, size: 14, sk: .15, c: 'rgba(255,255,255,.9)', max: maxa });
         if (r.b) T(r.b, x + 38, y + 25, { size: 10, it: true, c: acc2(.8), max: 200 });
-        if (r.r) T(r.r, 308, y + 18, { size: 13, al: 'right', it: true, c: acc2(.9) });
+        if (r.r) T(r.r, rx, y + 18, { size: 13, al: 'right', it: true, c: acc2(.9) });
       }
-      if (r.on) { if (P.playing) tri(x + 30, y + 14, 3.5, sel ? theme.ink : theme.acc); else pauseIcon(x + 29, y + 14, 3.5, sel ? theme.ink : theme.acc); }
+      if (hasCov) {   /* sağda kapak: şarkıda seçilen şekil, listede kare kolaj */
+        const cx = 290, sz = 24 * k;
+        if (r.cv) { gCirc(cx + 1.5, yc + 1.5, sz * .53, [0, 0, 0], .27); songCover(S.covSt, coverOf(r.cv, 48), cx, yc, sz, covRound() ? 0 : -.1); }
+        else {
+          ctx.save(); ctx.translate(cx, yc); ctx.rotate(-.1);
+          ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(-sz / 2 - 1 + 2, -sz / 2 - 1 + 2, sz + 2, sz + 2);
+          ctx.fillStyle = sel ? theme.acc : '#fff'; ctx.fillRect(-sz / 2 - 1, -sz / 2 - 1, sz + 2, sz + 2);
+          ctx.drawImage(plCover(r.pl), -sz / 2 + .5, -sz / 2 + .5, sz - 1, sz - 1); ctx.restore();
+        }
+      }
+      if (r.on) { const ox = x + 30 * k, oy = sel ? yc : y + 14; if (P.playing) tri(ox, oy, 3.5 * k, sel ? theme.ink : theme.acc); else pauseIcon(ox - 1, oy, 3.5 * k, sel ? theme.ink : theme.acc); }
     }
     ctx.restore();
     if (rows.length > 5) {
@@ -1707,7 +1723,7 @@ function Form(title, sub, rowsFn, opt = {}) {
 const REMOVED = [];
 function Playlists() {
   const rows = () => {
-    const r = PLS.map((p, i) => ({ a: p.n, b: `${p.tr.length} şarkı · ${p.src}`, on: i === P.pl }));
+    const r = PLS.map((p, i) => ({ a: p.n, b: `${p.tr.length} şarkı · ${p.src}`, on: i === P.pl, pl: p }));
     if (CH.on && REMOVED.length) r.push({ a: 'Çıkarılanlar', b: `${REMOVED.length} şarkı · yalnız hile modunda` });
     return r;
   };
@@ -1731,7 +1747,7 @@ function RemovedList() {
 }
 function TrackList(title, tracks, pi) {
   return List(title, `${tracks.length} ŞARKI`,
-    () => tracks.map(x => ({ a: x.t, b: x.a, r: x.d ? fmt(x.d) : '–', on: LIVE.tr ? (x.t === LIVE.tr.t && x.a === LIVE.tr.a) : x === cur() })),
+    () => tracks.map(x => ({ a: x.t, b: x.a, r: x.d ? fmt(x.d) : '–', on: LIVE.tr ? (x.t === LIVE.tr.t && x.a === LIVE.tr.a) : x === cur(), cv: x })),
     i => {
       const tr = tracks[i];
       const play = () => {
@@ -1766,15 +1782,17 @@ function discDraw(s, tr, cx, cy, t) {
   if (s.dShown === undefined) { s.dShown = tr; s.dAng = 0; s.dVel = 0; s.dChSeen = P.chAt; s.dChT = -1e9; }
   if (P.chAt !== s.dChSeen) { s.dChSeen = P.chAt; s.dChT = now; }
   const k = (now - s.dChT) / DISC_SWAP;
-  if (k >= .42 || k < 0 || k > 1) s.dShown = tr;   /* en hızlı anında yeni kapak */
+  const round = covRound();
+  if (k >= (round ? .42 : .5) || k < 0 || k > 1) s.dShown = tr;   /* en hızlı anında (klasik şekillerde tam yan dönmüşken) yeni kapak */
   const base = P.playing ? 3.5 : 0;   /* 33 devir ≈ 3,5 rad/sn */
   s.dVel += (base - s.dVel) * Math.min(1, dt * (P.playing ? 2.5 : 1.1));
   const boost = k >= 0 && k <= 1 ? 40 * Math.pow(Math.sin(Math.PI * k), 2) : 0;
   const w = s.dVel + boost;
   s.dAng = (s.dAng + w * dt) % (Math.PI * 2);
-  const x = s.dShown;
-  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-.17 + Math.sin(t * .0015) * .01); ctx.fillStyle = theme.acc; ctx.fillRect(-51, -51, 102, 102); ctx.restore();   /* arkada tema renginde kare */
-  vinyl(coverOf(x, 100), cx, cy, 54, s.dAng);
+  const x = s.dShown, bs = round ? 102 : 110;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-.17 + Math.sin(t * .0015) * .01); ctx.fillStyle = theme.acc; ctx.fillRect(-bs / 2, -bs / 2, bs, bs); ctx.restore();   /* arkada tema renginde kare */
+  if (round) songCover(S.covSt, coverOf(x, 100), cx, cy, 108, s.dAng);
+  else songCover(S.covSt, coverOf(x, 100), cx, cy, 100, -.07, k >= 0 && k <= 1 ? Math.max(.02, Math.abs(Math.cos(Math.PI * k))) : 1);   /* kart gibi çevrilir */
 }
 /* şarkı kapağı plak gibi: kapak daireye sığdırılır, ortada kapağın renginde etiket ve minik delik, üstte hafif parlama */
 const AVG = new WeakMap(), _avgC = document.createElement('canvas'); _avgC.width = _avgC.height = 16;
@@ -1794,6 +1812,39 @@ function vinyl(img, cx, cy, r, ang = 0, a = 1) {
   gCirc(cx, cy, r * .24, c.map(v => v * .55), a);                                      /* etiket kenarı */
   gCirc(cx, cy, r * .21, c, a);                                                         /* etiket: kapağın rengi */
   gCirc(cx, cy, Math.max(1.2, r * .05), [10, 10, 12], a);                               /* delik */
+}
+/* şarkı kapağı, seçilen şekilde (Ayarlar → Kapak şekli). ang: dönüş, sx: yatay çevirme (klasik şekiller) */
+function songCover(st, img, cx, cy, size, ang = 0, sx = 1, a = 1) {
+  const r = size / 2, k = COV_STYLES.indexOf(st);
+  if (k <= 0) { vinyl(img, cx, cy, r, ang, a); return; }
+  const disc = () => { ctx.save(); ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip(); ctx.translate(cx, cy); if (ang) ctx.rotate(ang); ctx.drawImage(img, -r, -r, size, size); ctx.restore(); };
+  const sq = (w, h, c, oy = 0) => { ctx.save(); ctx.globalAlpha = a; ctx.translate(cx, cy); ctx.rotate(ang); ctx.scale(sx, 1); ctx.fillStyle = c; ctx.fillRect(-w / 2, -h / 2 + oy, w, h); ctx.restore(); };
+  const pic = (sz, oy = 0) => { ctx.save(); ctx.globalAlpha = a; ctx.translate(cx, cy); ctx.rotate(ang); ctx.scale(sx, 1); ctx.drawImage(img, -sz / 2, -sz / 2 + oy, sz, sz); ctx.restore(); };
+  if (k === 1) {   /* CD */
+    disc();
+    gRing(cx, cy, r - .5, 1, [200, 205, 215], .78 * a);
+    gArc(cx, cy, r * .66, -2.5, -1.75, Math.max(2, r * .14), [150, 230, 255], .22 * a);   /* gökkuşağı yansıması */
+    gArc(cx, cy, r * .66, .6, 1.35, Math.max(2, r * .14), [255, 150, 240], .18 * a);
+    gCirc(cx, cy, r * .30, [205, 210, 220], .85 * a); gRing(cx, cy, r * .30, 1, [0, 0, 0], .27 * a);   /* gümüş göbek */
+    gCirc(cx, cy, r * .17, [22, 24, 30], a);
+  } else if (k === 2) { disc(); gRing(cx, cy, r - 1, Math.max(1.5, r * .05), [255, 255, 255], a); }   /* yuvarlak */
+  else if (k === 3) { sq(size * 1.06, size * 1.06, '#fff'); pic(size); }                          /* klasik: beyaz çerçeveli kare */
+  else {   /* polaroid: altı geniş beyaz çerçeve */
+    ctx.save(); ctx.globalAlpha = .24 * a; ctx.translate(cx + 2, cy + 3); ctx.rotate(ang); ctx.scale(sx, 1); ctx.fillStyle = '#000'; ctx.fillRect(-size * .55, -size * .65, size * 1.1, size * 1.3); ctx.restore();
+    sq(size * 1.1, size * 1.3, '#f6f4ee'); pic(size * .9, -size * .07);
+  }
+}
+/* çalma listesi kapağı: ilk dört şarkının kapağından 2x2 kolaj (önbellekte) */
+const PLCOV = new Map();
+function plCover(p) {
+  const key = p.n + '|' + p.tr.length + '|' + p.tr.slice(0, 4).map(x => x.h + (x.img && x.img.complete ? 'i' : '')).join(',');
+  let c = PLCOV.get(p);
+  if (c && c.key === key) return c.cv;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 48; const x = cv.getContext('2d');
+  const t4 = p.tr.slice(0, 4);
+  if (t4.length < 4) { if (t4[0]) x.drawImage(coverOf(t4[0], 48), 0, 0, 48, 48); else { x.fillStyle = '#333'; x.fillRect(0, 0, 48, 48); } }
+  else t4.forEach((tr, i) => x.drawImage(coverOf(tr, 24), (i % 2) * 24, (i >> 1) * 24, 24, 24));
+  PLCOV.set(p, { key, cv }); return cv;
 }
 function NowPlaying() {
   const s = { isNP: true };
@@ -2049,6 +2100,8 @@ function Settings() {
     E('Saat', ['24 saat', '12 saat'], 'clock'),
     E('Saat stili', CLOCK_STYLES, 'clockSt', 'Ana ekrandaki saat ve tarih'),
     E('Ana menü stili', MENU_STYLES, 'menuSt'),
+    E('Kapak şekli', COV_STYLES, 'covSt', 'Çalıyor ekranı ve listelerdeki şarkı kapakları'),
+    E('Bildirim kapağı', COV_STYLES, 'ncovSt', 'Şimdi çalıyor / sonraki bildirimindeki kapak'),
     E('Menü sesleri', ['Kapalı', 'Açık'], 'sfx', 'Gezinme, seçme, geçiş sesleri'),
     { l: 'Ses paketi', d: 'SD: /dap/sfx/*.wav (yoksa dahili sesler)', type: 'enum', opts: ['Dahili', 'SD kart'], get: () => S.pack === 'SD kart' ? 1 : 0, set: v => { S.pack = v ? 'SD kart' : 'Dahili'; if (v && !Object.keys(SFX.custom).length) toast('SES PAKETİ', 'Sayfadan dosya seç'); } },
     { l: 'Menü ses seviyesi', type: 'range', min: 10, max: 100, step: 10, get: () => S.sfxVol, set: v => { S.sfxVol = v; SFX.play('move'); }, show: v => '%' + v },
@@ -2221,7 +2274,7 @@ function trackDraw() {
   poly([[-30, 0], [350, 0], [349, 1.6], [-30, 1.6]], '#fff', .35);
   const tx = 92, plain = (str, x, y, size, c, max, f) => T(str, x, y, { f, size, c, max });
   if (dlg.kind === 'track') {
-    vinyl(coverOf(tr, 90), 44, 36, 32);
+    songCover(S.ncovSt, coverOf(tr, 90), 44, 36, 64);
     plain(npName() ? `${dlg.label} · ${npName()}` : dlg.label, tx, 17, 11.5, theme.acc2, 230);
     plain(tr.t, tx, 40, 17, '#fff', 205);
     plain(tr.a, tx, 59, 14, theme.acc, 130);
@@ -3497,13 +3550,13 @@ function djStop() { if (LIVE.on) Bridge('gameStop'); P.playing = false; }
 function djExit() { const r = DJS; DJS = null; if (LIVE.on) { Bridge('gameExit'); return; } if (!r || !r.was) return; P.pl = r.pl; P.i = r.i; P.pos = r.pos; P.playing = true; }
 function DjPick() {
   djEnter();
-  const s = List('Gece Seti', 'ÇALMA LİSTESİ SEÇ', () => PLS.map(p => ({ a: p.n, b: p.tr.length + ' şarkı' })), i => { if (PLS[i].tr.length) go(DjSongs(i)); }, { hint: 'BAS: SEÇ   GERİ: OYUNLAR' });
+  const s = List('Gece Seti', 'ÇALMA LİSTESİ SEÇ', () => PLS.map(p => ({ a: p.n, b: p.tr.length + ' şarkı', pl: p })), i => { if (PLS[i].tr.length) go(DjSongs(i)); }, { hint: 'BAS: SEÇ   GERİ: OYUNLAR' });
   s.onLeave = djExit;
   return s;
 }
 function DjSongs(pi) {
   const pl = PLS[pi];
-  return List(pl.n, 'ŞARKI SEÇ · OYUN BAŞLASIN', () => pl.tr.map(x => ({ a: x.t, b: x.a, r: fmt(x.d) })), i => go(Game(3, { pl: pi, i, tr: pl.tr[i] })), { hint: 'BAS: OYNA   GERİ: LİSTELER' });
+  return List(pl.n, 'ŞARKI SEÇ · OYUN BAŞLASIN', () => pl.tr.map(x => ({ a: x.t, b: x.a, r: fmt(x.d), cv: x })), i => go(Game(3, { pl: pi, i, tr: pl.tr[i] })), { hint: 'BAS: OYNA   GERİ: LİSTELER' });
 }
 function Games() {
   return List('Oyunlar', 'Hile modu · ' + GM_NAME.length + ' oyun', () => GM_NAME.map((n, i) => ({ a: n, b: GM_WHO[i] + ' · rekor ' + GM_HS[i] })), i => go(i === 3 ? DjPick() : Game(i)), { hint: 'BAS: OYNA   GERİ: DÖN' });
