@@ -30,7 +30,10 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.sen0413.ultimatewidget.dap.CoverTrim
+import com.sen0413.ultimatewidget.dap.DapCover
 import com.sen0413.ultimatewidget.dap.DapOffline
+import com.sen0413.ultimatewidget.dap.Mp3Fetcher
 import com.sen0413.ultimatewidget.data.ArtLoader
 import com.sen0413.ultimatewidget.data.LocalTrack
 import com.sen0413.ultimatewidget.data.Playlist
@@ -46,6 +49,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -76,6 +80,10 @@ class DeviceActivity : Activity() {
     private var offline = false
     private var sentOffline: List<DapOffline.OfflineList> = emptyList()
     private var sentOfflineLib: List<LocalTrack> = emptyList()
+
+    /** List covers the page asks for one by one (https://dap.local/cover/<gen>/<kind>/<a>/<b>); gen changes with each list send. */
+    @Volatile private var listGen = 0
+    private val listCovers = android.util.LruCache<String, ByteArray>(300)
     private var lastState: HubState? = null
     private var coverKey: Any? = null
     private var coverSent = false
@@ -128,6 +136,7 @@ class DeviceActivity : Activity() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     val url = request.url
                     if (url.host != SONG_HOST) return null
+                    if (url.pathSegments.firstOrNull() == "cover") return coverResponse(url.pathSegments)
                     val id = url.pathSegments.takeIf { it.size == 2 && it[0] == "mp3" }?.get(1)
                     val file = id?.let { DapOffline.file(this@DeviceActivity, it) }
                     val headers = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store")
@@ -439,6 +448,7 @@ class DeviceActivity : Activity() {
         val library = HubController.library.tracks.value
         sentLists = lists
         sentLibrary = library
+        listGen++
         val pls = JSONArray()
         for (list in lists) {
             val songs = JSONArray()
@@ -452,7 +462,7 @@ class DeviceActivity : Activity() {
         }
         val lib = JSONArray()
         for (t in library) lib.put(song(t.title, t.artist, t.durationMs))
-        call("DAPB.lib", JSONObject().put("pls", pls).put("lib", lib).toString())
+        call("DAPB.lib", JSONObject().put("pls", pls).put("lib", lib).put("gen", listGen).toString())
     }
 
     /** Offline: the playlists cut down to the songs on this phone; each song carries its video id ("v") for the game. */
@@ -460,6 +470,7 @@ class DeviceActivity : Activity() {
         val library = DapOffline.library(lists)
         sentOffline = lists
         sentOfflineLib = library.map { it.track }
+        listGen++
         val pls = JSONArray()
         for (list in lists) {
             val songs = JSONArray()
@@ -468,7 +479,7 @@ class DeviceActivity : Activity() {
         }
         val lib = JSONArray()
         for (s in library) lib.put(song(s.track.title, s.track.artist, s.track.durationMs).put("v", s.videoId))
-        call("DAPB.lib", JSONObject().put("pls", pls).put("lib", lib).put("off", true).toString())
+        call("DAPB.lib", JSONObject().put("pls", pls).put("lib", lib).put("off", true).put("gen", listGen).toString())
     }
 
     private fun song(title: String, artist: String, durationMs: Long) = JSONObject().apply {
@@ -526,6 +537,46 @@ class DeviceActivity : Activity() {
         call("DAPB.state", o.toString())
     }
 
+    /** A list row's cover as a small JPEG (trimmed, square), or 404 when the song has no cover of its own. Runs off the main thread. */
+    private fun coverResponse(seg: List<String>): WebResourceResponse {
+        val headers = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store")
+        val gen = seg.getOrNull(1)?.toIntOrNull()
+        val kind = seg.getOrNull(2)
+        val a = seg.getOrNull(3)?.toIntOrNull()
+        val b = seg.getOrNull(4)?.toIntOrNull() ?: 0
+        val key = "$gen/$kind/$a/$b"
+        val bytes = if (gen == listGen && kind != null && a != null) {
+            listCovers.get(key) ?: runCatching { listCover(kind, a, b) }.getOrNull()?.let { bmp ->
+                val out = ByteArrayOutputStream()
+                CoverTrim.square(bmp, LIST_COVER).compress(Bitmap.CompressFormat.JPEG, 85, out)
+                out.toByteArray().also { listCovers.put(key, it) }
+            }
+        } else null
+        return if (bytes != null) WebResourceResponse("image/jpeg", null, 200, "OK", headers, bytes.inputStream())
+        else WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, "".byteInputStream())
+    }
+
+    /** The cover of a song in the lists sent to the page: its file's art, a sent song's kept cover, or its matched video's thumbnail. */
+    private fun listCover(kind: String, a: Int, b: Int): Bitmap? {
+        val ctx = applicationContext
+        if (offline) {
+            val t = if (kind == "pl") sentOffline.getOrNull(a)?.songs?.getOrNull(b)?.track else sentOfflineLib.getOrNull(a)
+            val path = t?.uri?.let { Uri.parse(it).path } ?: return null
+            return DapCover.appArt(ctx, java.io.File(path))
+        }
+        if (kind == "lib") {
+            val t = sentLibrary.getOrNull(a) ?: return null
+            return t.artUri?.let { runBlocking { ArtLoader.loadReal(ctx, it) } }
+        }
+        val e = sentLists.getOrNull(a)?.entries?.getOrNull(b) ?: return null
+        if (e.isLocal) {
+            val art = e.mediaUri?.let { uri -> sentLibrary.firstOrNull { it.uri == uri }?.artUri } ?: return null
+            return runBlocking { ArtLoader.loadReal(ctx, art) }
+        }
+        val id = DapOffline.videoFor(ctx, e.title, e.artist, e.mediaId) ?: return null
+        return DapCover.appArt(ctx, Mp3Fetcher.fileFor(ctx, id))
+    }
+
     /** Offline mode: loads the covers of the songs around the playing one, so skipping shows them at once. */
     private fun prefetchNeighbours(uri: String?) {
         if (!offline || uri == null || !uri.startsWith("file:") || prefetchedFor == uri) return
@@ -568,7 +619,7 @@ class DeviceActivity : Activity() {
             }.getOrNull()
         } ?: return null
         return runCatching {
-            val small = Bitmap.createScaledBitmap(bitmap, COVER_SIZE, COVER_SIZE, true)
+            val small = CoverTrim.square(bitmap, COVER_SIZE)   // plain borders cut: a round cover has no empty space
             val bytes = ByteArrayOutputStream()
             small.compress(Bitmap.CompressFormat.JPEG, 88, bytes)
             "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
@@ -671,6 +722,7 @@ class DeviceActivity : Activity() {
         private const val PAGE = "file:///android_asset/dap/index.html"
         private const val BACKGROUND = 0xFF07080C.toInt()
         private const val COVER_SIZE = 160
+        private const val LIST_COVER = 96
         private const val REQUEST_PERMISSIONS = 61
         private const val REQUEST_FILE = 62
         private const val PREFS = "dap_view"

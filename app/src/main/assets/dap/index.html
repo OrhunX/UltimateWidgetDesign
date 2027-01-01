@@ -975,7 +975,16 @@ LIVE.real = () => LIVE.on && performance.now() - LIVE.bt < 400;
 LIVE.posNow = () => { const tr = LIVE.tr; if (!tr) return 0; const p = LIVE.pos0 + (LIVE.playing ? (performance.now() - LIVE.t0) / 1000 : 0); return clamp(p, 0, tr.d); };
 function Bridge(m, ...a) { try { if (window.Android && Android[m]) Android[m](...a); } catch (e) {} }
 const hueOf = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return ((h % 360) + 360) % 360; };
-const coverOf = (x, s) => (x.img && x.img.complete && x.img.naturalWidth) ? x.img : cover(x.h, s);
+/* kapak: telefonun gönderdiği resim; listedeki şarkılar kapağını telefondan tek tek ister (yoksa desenli kapak) */
+const coverOf = (x, s) => {
+  if (x.img && x.img.complete && x.img.naturalWidth) return x.img;
+  if (!x.img && x.go && !x.noCov && LIVE.gen != null) {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onerror = () => { x.noCov = true; x.img = null; };
+    im.src = `https://dap.local/cover/${LIVE.gen}/${x.go.join('/')}`; x.img = im;
+  }
+  return cover(x.h, s);
+};
 const npName = () => LIVE.on && LIVE.tr ? (LIVE.pl || '') : ((PLS[P.pl] && PLS[P.pl].n) || '');
 const npPos = () => LIVE.on && LIVE.tr ? [LIVE.i + 1, LIVE.n] : [P.i + 1, (PLS[P.pl] && PLS[P.pl].tr.length) || 0];
 const DAPB = {
@@ -984,12 +993,12 @@ const DAPB = {
     const pls = (o.pls || []).map((p, pi) => ({ n: p.n, src: p.src || '', tr: (p.tr || []).map((x, k) => mkT(x, ['pl', pi, k])) })).filter(p => p.tr.length);
     let lib = (o.lib || []).map((x, k) => mkT(x, ['lib', k, 0]));
     if (o.off && !pls.length && !lib.length) {   /* çevrimdışı ama cihaza gönderilmiş şarkı yok */
-        LIVE.data = true; PLS.length = 0; LIB.length = 0; P.pl = 0; P.i = 0;
+        LIVE.data = true; LIVE.gen = o.gen; PLS.length = 0; LIB.length = 0; P.pl = 0; P.i = 0;
         PLS.push({ n: 'Çevrimdışı', src: 'Cihaza gönderilen şarkı yok', tr: [] });
         toast('ÇEVRİMDIŞI MOD', 'Cihaza gönderilmiş şarkı bulunamadı'); return;
       }
       if (!pls.length && !lib.length) return;   /* telefonda hiç şarkı yoksa örnek veri kalsın */
-    LIVE.data = true;
+    LIVE.data = true; LIVE.gen = o.gen;
     if (!lib.length) { const m = new Map(); pls.forEach(p => p.tr.forEach(x => { const kk = x.t + '|' + x.a; if (!m.has(kk)) m.set(kk, x); })); lib = [...m.values()]; }
     lib.sort((a, b) => a.t.localeCompare(b.t, 'tr'));
     PLS.length = 0; pls.forEach(p => PLS.push(p));
@@ -1592,11 +1601,11 @@ function List(title, sub, rowsFn, onOk, opt = {}) {
     ctx.save(); ctx.beginPath(); ctx.rect(0, 48, W, 174); ctx.clip();
     const f0 = Math.floor(s.scroll);
     /* seçili satır büyür (ortasından); üst ve alt satırlar biraz açılır */
-    const gp = clamp(eBack((now - s.selAt) / 260), 0, 1.2), gk = 1 + .16 * gp;
+    const gp = clamp(eBack((now - s.selAt) / 260), 0, 1.2), gk = 1 + .36 * gp;
     for (let i = f0 - 1; i < f0 + 7; i++) {
       if (i < 0 || i >= rows.length) continue;
       const r = rows[i], sel = i === s.sel, rel = i - s.scroll;
-      const y = 54 + rel * 34 + (i < s.sel ? -3 * gp : i > s.sel ? 3 * gp : 0);
+      const y = 54 + rel * 34 + (i < s.sel ? -6 * gp : i > s.sel ? 6 * gp : 0);
       const en = eBack((e - 90 - (i - f0) * 45) / 380);
       const x = 12 + rel * 4 + (1 - en) * 260;
       const num = String(i + 1).padStart(2, '0');

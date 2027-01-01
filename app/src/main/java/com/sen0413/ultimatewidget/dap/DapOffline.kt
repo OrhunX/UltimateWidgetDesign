@@ -24,7 +24,7 @@ object DapOffline {
     private val lengths = ConcurrentHashMap<String, Long>()
 
     /** The video chosen for a playlist row, the same way a send picks it. */
-    private fun videoFor(context: Context, title: String, artist: String, mediaId: String?): String? {
+    fun videoFor(context: Context, title: String, artist: String, mediaId: String?): String? {
         val key = TrackMatcher.key(title, artist)
         return DapPrefs.override(context, key)
             ?: DapPrefs.resolved(context, key)
