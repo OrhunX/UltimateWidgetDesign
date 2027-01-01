@@ -176,10 +176,10 @@ const MAX_SLOTS = 16;
 const allThemes = () => PRESETS.concat(SAVED);
 const clone = o => JSON.parse(JSON.stringify(o));
 
-let theme, activeSpec;
+let theme, activeSpec, gameBase = null;   /* gameBase: oyun ekranındayken bekleyen seçili tema */
 /* DJ Sona'nın üç hali: vurgu (ton, doygunluk, parlaklık), ikinci renk tonu, arka plan tonu */
 /* vurgu (ton, doygunluk, parlaklık), ikinci renk (ton, parlaklık), arka plan tonu */
-const SONA_PAL = [[195, 100, 58, 262, 58, 222], [358, 100, 54, 352, 36, 355], [272, 62, 74, 330, 74, 262]];
+const SONA_PAL = [[195, 100, 58, 210, 56, 220], [358, 100, 54, 352, 36, 355], [262, 100, 68, 326, 68, 272]];
 const SONA_NAMES = ['Kinetik', 'Sarsıcı', 'Eterik'];
 const SONA = { form: 0, prev: 0, t0: -1e9 };
 function sonaMix() { const f = (now - SONA.t0) / 1400; return SONA.prev === SONA.form || f >= 1 ? 1 : f <= 0 ? 0 : f * f * (3 - 2 * f); }
@@ -377,6 +377,16 @@ function glowAt(x, y, r, c0) { const g = ctx.createRadialGradient(x, y, 0, x, y,
 function sonaScene(f, m, t, s, B, E, BT, R, k) {
   if (m <= .01) return;
   const line = (x0, y0, x1, y1, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+  /* kaynaktan ekranın kenarına kadar giden, sona doğru silinen ışın */
+  const beam = (ex, ey, an, w, ci, a, kk) => {
+    const ca = Math.cos(an), sa = Math.sin(an); let L = 420;
+    if (ca > .001) L = Math.min(L, (W - ex) / ca); else if (ca < -.001) L = Math.min(L, -ex / ca);
+    if (sa < -.001) L = Math.min(L, -ey / sa);
+    if (L < 12 || a < .008) return;
+    const g = ctx.createLinearGradient(ex, ey, ex + ca * L, ey + sa * L);
+    g.addColorStop(0, fxc(ci, a, kk)); g.addColorStop(.4, fxc(ci, a, kk)); g.addColorStop(.7, fxc(ci, a * .36, kk)); g.addColorStop(1, fxc(ci, 0, kk));
+    line(ex, ey, ex + ca * L, ey + sa * L, w, g);
+  };
   if (f === 0) {   /* Kinetik: neon ızgara, ufuk güneşi ve ritimle süpüren lazer gösterisi */
     const hy = H * .5, vx = W * .5;
     /* her şey müziğe bağlı: sessizde sahne kararır, bas ve vuruşta lazerler parlar */
@@ -388,10 +398,10 @@ function sonaScene(f, m, t, s, B, E, BT, R, k) {
       const ex = W * EX[e], ey = H + 4, base = e === 0 ? -1.0 : e === 2 ? -2.14 : -1.5708;
       const sweep = Math.sin(t * .0016 * (1 + e * .3) + e * 2.1) * (.35 + .3 * E), fan = .14 + .1 * B;
       for (let j = 0; j < 5; j++) {
-        const an = base + sweep * (e === 1 ? 1 : -1) + (j - 2) * fan, len = 250, tcol = (j + e) % 3, kk = tcol === 2 ? .6 : 0, ci = tcol === 1 ? 0 : 1;
+        const an = base + sweep * (e === 1 ? 1 : -1) + (j - 2) * fan, tcol = (j + e) % 3, kk = tcol === 2 ? .6 : 0, ci = tcol === 1 ? 0 : 1;
         const pw = clamp(.05 + B * 1.5 + BT * 1.1 + E * .5 - Math.abs(j - 2) * .08, 0, 1.8);
-        line(ex, ey, ex + Math.cos(an) * len, ey + Math.sin(an) * len, 6 + BT * 8, fxc(ci, m * 22 * pw / 255, kk));
-        line(ex, ey, ex + Math.cos(an) * len, ey + Math.sin(an) * len, 1.2 + BT * 1.6, fxc(ci, m * Math.min(255, 130 * pw) / 255, Math.max(kk, .5)));
+        beam(ex, ey, an, 6 + BT * 8, ci, m * 22 * pw / 255, kk);
+        beam(ex, ey, an, 1.2 + BT * 1.6, ci, m * Math.min(255, 130 * pw) / 255, Math.max(kk, .5));
       }
       glowAt(ex, ey - 4, 18 + B * 26 + BT * 14, fxc(1, m * Math.min(255, 30 + B * 120 + BT * 150) / 255));
     }
@@ -400,6 +410,25 @@ function sonaScene(f, m, t, s, B, E, BT, R, k) {
     line(0, sy, W, sy, 1.5, fxc(1, m * (15 + E * 110) / 255, .4));
   } else if (f === 1) {   /* Sarsıcı: sert eğik çizgiler ve altta/üstte keskin dişli spektrum */
     for (let j = 0; j < 7; j++) { const x = ((j * 70 + t * .22 * (1 + E * 2)) % (W + 220)) - 110; para(x, 0, 14 + B * 22, H, -90, fxc(1, m * (40 + E * 70) / 255)); }
+    {   /* arkada büyük subwoofer: koni basla öne arkaya gider (büyür, parlar), vuruşta kenarından şok halkası çıkar */
+      const tb = Math.floor(t / 50), ex = clamp(B * .55 + BT * .6, 0, 1.15), x1 = clamp(ex, 0, 1);
+      const sx = W * .5 + (hh(1, tb) - .5) * 4 * BT, sy = H * .5 + (hh(2, tb) - .5) * 4 * BT, R0 = 104, cr = 68 + ex * 12;
+      const circ = (r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill(); };
+      const ring = (r, w, c, a0 = 0, a1 = 7) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(sx, sy, r, a0, a1); ctx.stroke(); };
+      if (BT > .05) ring(R0 + 6 + (1 - clamp(BT, 0, 1)) * 60, 2 + BT * 5, fxc(0, m * .59 * Math.min(1, BT)));
+      glowAt(sx, sy, R0 + 34, fxc(0, m * (20 + ex * 90) / 255));
+      circ(R0, fxc(1, m * .92, -.7));                                   /* kasa halkası */
+      ring(R0 - 1.5, 3, fxc(1, m * .86)); ring(R0 - 1.5, 3, fxc(0, m * .86 * x1));
+      for (let i = 0; i < 8; i++) { const a = i * .7854 + .39; ctx.fillStyle = fxc(0, m * .78, -.25); ctx.beginPath(); ctx.arc(sx + Math.cos(a) * 95, sy + Math.sin(a) * 95, 2.6, 0, 7); ctx.fill(); }   /* vidalar */
+      ring((88 + cr) / 2, Math.max(3, 88 - cr), fxc(1, m, -.38));       /* lastik çevre: koni öne gelince incelir */
+      ring(88, 1.5, `rgba(0,0,0,${m * .67})`);
+      circ(cr, fxc(1, m, -.58 + ex * .3));                              /* koni */
+      for (let i = 1; i < 5; i++) ring(cr * (.42 + i * .125), 1, i & 1 ? `rgba(0,0,0,${m * .47})` : fxc(0, m * (45 + ex * 110) / 255));
+      const cap = cr * (.33 + ex * .07);
+      circ(cap + 2, `rgba(0,0,0,${m * .59})`); circ(cap, fxc(1, m, -.3)); circ(cap, fxc(0, m * x1 * .8));   /* toz kapağı */
+      ring(cap * .68, 3, `rgba(255,255,255,${m * (50 + ex * 110) / 255})`, -2.5, -1.5);
+      ring(cr * .86, 3, `rgba(255,255,255,${m * (16 + ex * 50) / 255})`, -2.5, -1.7);
+    }
     /* ortada sert köşeli dalga: noktalar bant seviyesiyle yukarı/aşağı fırlar, aralar düz çizgi; gölge, aynalı ince dalga, vuruşta beyaz çekirdek */
     const NP = 26, v = []; for (let i = 0; i < NP; i++) { let a = 0; const b0 = i * NB / NP | 0, b1 = (i + 1) * NB / NP | 0; for (let b = b0; b < b1; b++) a = Math.max(a, R ? lev[b] : .35); v.push(a); }
     const tq = Math.floor(t / 90), cy0 = H * .5, wv = [], wm = [];
@@ -412,23 +441,29 @@ function sonaScene(f, m, t, s, B, E, BT, R, k) {
     pl(wm, 0, 0, 1.5, fxc(1, m * .59)); pl(wv, 2, 3, 6, fxc(1, m * .67, -.4)); pl(wv, 0, 0, 3.2, fxc(0, m * .92, clamp(BT, 0, 1) * .45)); pl(wv, 0, 0, 1, `rgba(255,255,255,${m * (40 + BT * 180) / 255})`);
     for (let i = 1; i <= NP; i++) if (v[i - 1] > .6) line(wv[i][0], wv[i][1], wv[i][0], cy0, 1, fxc(0, m * 120 * (v[i - 1] - .4) / 255, .3));
     if (BT > .4) { ctx.fillStyle = fxc(0, m * BT * .15); ctx.fillRect(0, 0, W, H); }
-  } else {   /* Eterik: yukarı süzülen yumuşak ışıklar, yavaş dönen plak, sakin dalgalar */
+  } else {   /* Eterik: mordan pembeye geçen sis, müzikle şişen ışıklar, banda göre kıvrılan dalgalar, dönen plak */
+    const lv = b => R ? lev[b % NB] : .35, ph = FXS.sph || 0;
+    const wash = ctx.createLinearGradient(0, 0, 0, H); wash.addColorStop(0, fxc(0, m * (14 + E * 26) / 255)); wash.addColorStop(1, fxc(1, m * Math.min(200, 44 + E * 70 + BT * 46) / 255));
+    ctx.fillStyle = wash; ctx.fillRect(0, 0, W, H);
     const n = 8 + 4 * k;
     for (let i = 0; i < n; i++) {
-      const r = 10 + hh(i, 3) * 24, x = hh(i, 1) * W + Math.sin(t * .0003 + i) * 22, y = H + 40 - ((hh(i, 2) * (H + 80) + t * .001 * (5 + hh(i, 4) * 9)) % (H + 80));
-      glowAt(x, y, r * 1.6, fxc(i & 1, m * (30 + E * 40 + (R ? lev[i % NB] : .35) * 60) / 255, .35));
+      const v = lv(i * 5), r = (10 + hh(i, 3) * 24) * (1 + v * .55 + BT * .35), x = hh(i, 1) * W + Math.sin(t * .0003 + i) * 22, y = H + 40 - ((hh(i, 2) * (H + 80) + ph * (5 + hh(i, 4) * 9)) % (H + 80));
+      glowAt(x, y, r * 1.6, fxc(i & 1, m * Math.min(255, 26 + E * 50 + v * 95 + BT * 60) / 255, .25));
     }
-    for (let j = 0; j < 3; j++) {
-      const y0 = H * .3 + j * 24, amp = 5 + E * 16 + j * 2;
-      ctx.strokeStyle = fxc(1, m * (60 - j * 12) / 255, .3); ctx.lineWidth = 1.4; ctx.beginPath();
-      for (let q = 0; q <= 24; q++) { const x = q * W / 24, y = y0 + Math.sin(x * .025 + t * .0012 * (1 + j * .3) + j) * amp; q ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-      ctx.stroke();
+    for (let j = 0; j < 3; j++) {   /* üstteki mor, alttaki pembe; her yeri kendi bandıyla kabarır */
+      const y0 = H * .3 + j * 24, amp = 5 + E * 20 + BT * 12 + j * 2, al = m * Math.min(255, 85 - j * 12 + E * 40 + BT * 90) / 255;
+      const pts = []; for (let q = 0; q <= 24; q++) { const x = q * W / 24; pts.push([x, y0 + Math.sin(x * .025 + ph * 1.1 * (1 + j * .3) + j) * (amp + lv(q * 2 + j * 5) * 20)]); }
+      const path = c => { ctx.strokeStyle = c; ctx.lineWidth = 1.4 + BT * 1.4; ctx.beginPath(); pts.forEach((p, q) => q ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); };
+      if (j < 2) path(fxc(0, al * (j ? .6 : 1), .25)); if (j > 0) path(fxc(1, al * (j < 2 ? .6 : 1), .25));
     }
-    const cx = W * .9, cy = H * .9, an = t * .0011;
+    const cx = W * .9, cy = H * .9, an = ph * 1.1;   /* köşede, yarısı ekran dışında dönen plak */
+    if (BT > .05) { ctx.strokeStyle = fxc(1, m * .47 * Math.min(1, BT)); ctx.lineWidth = 1.5 + BT * 2.5; ctx.beginPath(); ctx.arc(cx, cy, 80 + (1 - clamp(BT, 0, 1)) * 46, 0, 7); ctx.stroke(); }   /* vuruşta yayılan halka */
     ctx.globalAlpha = m * .67; ctx.fillStyle = theme.bg0; ctx.beginPath(); ctx.arc(cx, cy, 78, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.lineWidth = 1; ctx.strokeStyle = fxc(1, m * .12); for (let r = 26; r < 76; r += 6) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke(); }
-    ctx.fillStyle = fxc(0, m * .43); ctx.beginPath(); ctx.arc(cx, cy, 20 + B * 3, 0, 7); ctx.fill();
-    ctx.strokeStyle = `rgba(255,255,255,${m * (40 + E * 40) / 255})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 62, an, an + .7); ctx.stroke();
+    for (let q = 0; q < 9; q++) { const v = lv(q * 6); ctx.lineWidth = 1 + v * 1.2; ctx.strokeStyle = fxc(q > 4 ? 1 : 0, m * (24 + v * 150) / 255); ctx.beginPath(); ctx.arc(cx, cy, 26 + q * 6, 0, 7); ctx.stroke(); }   /* oluklar spektrumla yanar */
+    const lb = a => { ctx.beginPath(); ctx.arc(cx, cy, 18 + B * 8 + BT * 4, 0, 7); ctx.fill(); };
+    ctx.fillStyle = fxc(0, m * .5); lb(); ctx.fillStyle = fxc(1, m * .8 * clamp(BT, 0, 1)); lb();
+    ctx.fillStyle = theme.bg0; ctx.globalAlpha = m * .78; ctx.beginPath(); ctx.arc(cx, cy, 3, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = `rgba(255,255,255,${m * (40 + E * 60 + BT * 50) / 255})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 62, an, an + .7); ctx.stroke();
     ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 42, an + 3.14, an + 3.6); ctx.stroke();
   }
 }
@@ -844,6 +879,7 @@ function fx(pat, t, sp) {
   else if (pat === 24) {      /* DJ sahnesi (DJ Sona): halin sahnesi; hal değişirken iki sahne birbirine karışır */
     FXS.grid = ((FXS.grid || 0) + (.25 + E * 1.2) * s) % 1;
     const f = sonaMix();
+    FXS.sph = (FXS.sph || 0) + s * (.8 + E * 1.6 + BT * 2.2);   /* Eterik'in akış hızı: müzikle hızlanır */
     if (f < 1) sonaScene(SONA.prev, 1 - f, t, s, B, E, BT, R, k);
     sonaScene(SONA.form, f, t, s, B, E, BT, R, k);
   }
@@ -1611,20 +1647,22 @@ function List(title, sub, rowsFn, onOk, opt = {}) {
       const num = String(i + 1).padStart(2, '0');
       const hasCov = !!(r.cv || r.pl), rx = hasCov ? 268 : 308, maxb = r.tag ? 142 : 200, maxa = r.tag ? 168 : r.r ? (hasCov ? 150 : 168) : (hasCov ? 205 : 230);
       const k = sel ? gk : 1, yc = y + 14;
+      const nx = r.icon !== undefined ? 62 : 38, th0 = theme;   /* simge varsa ad sağa kayar */
+      if (r.th) theme = r.th;   /* satır kendi renkleriyle */
       if (sel) {
         const p = eBack((now - s.selAt) / 220), yt = yc - 14 * k;
         para(x + 6, yt + 4 * k, W - x + 10, 28 * k, 9, theme.acc2);
         para(x - 4 * p, yt, W - x + 10, 28 * k, 9, '#fff');
         T(num, x + 8, yt + 22 * k, { f: FA, size: 20 * k, sk: .2, c: theme.acc, stroke: 3, sc: theme.ink });
-        T(r.a, x + 38 * k, yt + 15 * k, { f: FA, size: 15 * k, sk: .15, c: theme.ink, max: maxa - 38 * (k - 1) });
-        if (r.b) T(r.b, x + 38 * k, yt + 26 * k, { size: 10.5 * k, it: true, c: 'rgba(0,0,0,.6)', max: maxb - 38 * (k - 1) });
+        T(r.a, x + nx * k, yt + 15 * k, { f: FA, size: 15 * k, sk: .15, c: theme.ink, max: maxa - 38 * (k - 1) });
+        if (r.b) T(r.b, x + nx * k, yt + 26 * k, { size: 10.5 * k, it: true, c: 'rgba(0,0,0,.6)', max: maxb - 38 * (k - 1) });
         if (r.r) T(r.r, rx, yt + 19 * k, { f: FA, size: 15 * k, al: 'right', sk: .15, c: theme.ink });
       } else {
         para(x, y + 1, W - x + 10, 26, 8, 'rgba(0,0,0,.35)');
         para(x, y + 1, 4, 26, 8, acc(.8));
         T(num, x + 12, y + 20, { size: 13, it: true, c: acc(.8) });
-        T(r.a, x + 38, y + 15, { f: FA, size: 14, sk: .15, c: 'rgba(255,255,255,.9)', max: maxa });
-        if (r.b) T(r.b, x + 38, y + 25, { size: 10, it: true, c: acc2(.8), max: maxb });
+        T(r.a, x + nx, y + 15, { f: FA, size: 14, sk: .15, c: 'rgba(255,255,255,.9)', max: maxa });
+        if (r.b) T(r.b, x + nx, y + 25, { size: 10, it: true, c: acc2(.8), max: maxb });
         if (r.r) T(r.r, rx, y + 18, { size: 13, al: 'right', it: true, c: acc2(.9) });
       }
       if (r.tag) {   /* şarkı zorluğu ve yıldızlar */
@@ -1642,6 +1680,8 @@ function List(title, sub, rowsFn, onOk, opt = {}) {
         }
       }
       if (r.on) { const ox = x + 30 * k, oy = sel ? yc : y + 14; if (P.playing) tri(ox, oy, 3.5 * k, sel ? theme.ink : theme.acc); else pauseIcon(ox - 1, oy, 3.5 * k, sel ? theme.ink : theme.acc); }
+      if (r.icon !== undefined) { para(x + 37 * k, yc - 11 * k, 20 * k, 22 * k, 4 * k, theme.ink); gameIcon(r.icon, x + 49 * k, yc, 9 * k); }
+      theme = th0;
     }
     ctx.restore();
     if (rows.length > 5) {
@@ -2358,6 +2398,9 @@ function frame(ts) {
     (S.boost && !est.boost ? ' · booster Wi-Fi ve BT kapanınca devreye girer' : '');
   const real = lastReal ? ts - lastReal : 16; lastReal = ts;
   now = ts;
+  /* oyun ekranları kendi temasıyla çizilir; çıkınca seçili tema geri gelir */
+  if (scr && scr.tsp) { if (theme.sp !== scr.tsp) { if (!gameBase) gameBase = theme.sp; applySpec(scr.tsp); } }
+  else if (gameBase) { applySpec(gameBase); gameBase = null; }
   if (theme.sp.special === 5) theme = build(theme.sp);   /* DJ Sona hal geçişi: renkler her karede */
   const dt = Math.min(50, ts - last || 16); last = ts; fdt = dt;
   if (LIVE.on) P.pos = LIVE.posNow();
@@ -2378,6 +2421,18 @@ function frame(ts) {
 
 /* ================= hile modu oyunları (cihazdaki ui/games.c ile aynı) ================= */
 const GM_NAME = ['Pırasa Kırıcı', 'Matkap Treni', 'Yıldız Kalkanı', 'Gece Seti', 'Arena Futbolu'];
+/* oyunun kaynağının teması (Miku, Teto, Seraphine, DJ Sona, Rocket League) */
+const gameSpec = g => PRESET_DEF.find(p => p.special === [3, 2, 4, 5, 1][g]);
+/* oyun simgeleri: pırasa, matkap, kalkanlı yıldız, plak, alevli top */
+function gameIcon(i, x, y, r) {
+  const st = (rr, c, a = 1) => gPoly(Array.from({ length: 10 }, (_, q) => { const d = q & 1 ? rr * .42 : rr, an = q * .6283 - 1.5708; return [x + Math.cos(an) * d, y + Math.sin(an) * d]; }), c, a), W3 = [255, 255, 255];
+  const L = (a, b, c, d, w, col, al = 1) => gLine(x + r * a, y + r * b, x + r * c, y + r * d, w, col, al), PG = (pts, c) => gPoly(pts.map(p => [x + r * p[0], y + r * p[1]]), c);
+  if (i === 0) { L(-.1, .1, .75, -.35, r * .3, [40, 170, 120]); L(-.1, .1, .3, -.85, r * .3, [60, 205, 150]); L(-.75, .75, .1, -.1, r * .42, [225, 245, 225]); L(-.25, .25, .1, -.1, r * .42, [140, 225, 170]); }
+  else if (i === 1) { gRect(x - r * .9, y - r * .4, r * .4, r * .8, [150, 150, 160]); PG([[-.55, -.72], [.95, 0], [-.55, .72]], [235, 40, 70]); for (let q = 0; q < 3; q++) { const u = -.35 + q * .4, h = .72 * (1 - (u + .55) / 1.5); L(u - .1, h, u + .12, -h, r * .13, W3, .86); } }
+  else if (i === 2) { st(r * .72, [255, 130, 205]); st(r * .34, W3, .86); gArc(x, y, r * .92, -2.5, -.65, r * .2, [90, 225, 245]); }
+  else if (i === 3) { gCirc(x, y, r * .92, [20, 24, 40]); gRing(x, y, r * .88, r * .14, [40, 190, 255]); gRing(x, y, r * .6, 1, [90, 110, 150]); gCirc(x, y, r * .34, [255, 60, 90]); gCirc(x, y, r * .1, W3); L(.85, -.85, .42, .2, r * .16, [225, 230, 240]); }
+  else { PG([[-.95, .95], [-.55, -.05], [.1, -.35], [.35, .15], [.05, .6]], [255, 120, 20]); PG([[-.6, .6], [-.2, -.1], [.15, .3]], [255, 215, 80]); gCirc(x + r * .35, y - r * .3, r * .56, [235, 240, 248]); gCirc(x + r * .35, y - r * .3, r * .2, [40, 90, 170]); for (let k = 0; k < 3; k++) { const a = k * 2.094 - .5; L(.35 + .2 * Math.cos(a), -.3 + .2 * Math.sin(a), .35 + .54 * Math.cos(a), -.3 + .54 * Math.sin(a), 1, [40, 90, 170]); } }
+}
 const GM_WHO = ['Hatsune Miku', 'Kasane Teto', 'Seraphine', 'DJ Sona', 'Rocket League'];
 const GM_HOW = [
   ['Teker: raketi kaydır (Önceki/Sonraki: büyük adım)', 'Tamam: pırasayı fırlat', 'Tuğlaları kır, düşen güçlendirmeleri raketle yakala'],
@@ -3346,7 +3401,7 @@ function Game(game, opt) {
       else { djPlay(opt.pl, opt.i); g.playAt = now; }
     } };
   const mapRun = () => game === 3 && opt && mapSrc(opt.tr) && (!opt.tr.mapSt || opt.tr.mapSt === 'run');
-  const s = { isGame: true, sel: 0, g };
+  const s = { isGame: true, sel: 0, g, tsp: gameSpec(game) };
   if (game === 3) s.onLeave = djStop;   /* oyundan çıkınca şarkı da durur */
   M.start();   /* hazır ekranında arka planda oyun alanı görünsün */
   s.capture = k => {
@@ -3653,20 +3708,20 @@ function djExit() { const r = DJS; DJS = null; if (LIVE.on) { Bridge('gameExit')
 function DjPick() {
   djEnter();
   const s = List('Gece Seti', 'ÇALMA LİSTESİ SEÇ', () => PLS.map(p => ({ a: p.n, b: p.tr.length + ' şarkı', pl: p })), i => { if (PLS[i].tr.length) go(DjSongs(i)); }, { hint: 'BAS: SEÇ   GERİ: OYUNLAR' });
-  s.onLeave = djExit;
+  s.onLeave = djExit; s.tsp = gameSpec(3);
   return s;
 }
 function DjSongs(pi) {
   const pl = PLS[pi];
   const md = () => (S.djDiff ?? 1) % 3;
   /* sağda şarkının zorluğu (haritası çıkmadıysa ?) ve seçili moddaki yıldızlar; altta rekor varsa puan, yoksa süre */
-  return List(pl.n, () => DJ_DIFF[md()] + ' REKORLARI', () => pl.tr.map(x => {
+  return Object.assign(List(pl.n, () => DJ_DIFF[md()] + ' REKORLARI', () => pl.tr.map(x => {
     const rc = DJREC[recKey(x)], m = md(), gr = rc ? rc.g : -1;
     return { a: x.t, b: (rc && rc.sc[m] ? rc.sc[m] + ' puan' : x.d ? fmt(x.d) : '–') + ' · ' + x.a, cv: x, tag: gr >= 0 ? DJ_GRADE[gr] : '?', tagC: gr >= 0 ? GRADE_C[gr] : [150, 150, 165], st: rc ? rc.st[m] : 0, sm: m };
-  }), i => go(Game(3, { pl: pi, i, tr: pl.tr[i] })), { hint: 'BAS: OYNA   GERİ: LİSTELER' });
+  }), i => go(Game(3, { pl: pi, i, tr: pl.tr[i] })), { hint: 'BAS: OYNA   GERİ: LİSTELER' }), { tsp: gameSpec(3) });
 }
 function Games() {
-  return List('Oyunlar', 'Hile modu · ' + GM_NAME.length + ' oyun', () => GM_NAME.map((n, i) => ({ a: n, b: GM_WHO[i] + ' · rekor ' + GM_HS[i] })), i => go(i === 3 ? DjPick() : Game(i)), { hint: 'BAS: OYNA   GERİ: DÖN' });
+  return List('Oyunlar', 'Hile modu · ' + GM_NAME.length + ' oyun', () => GM_NAME.map((n, i) => ({ a: n, b: GM_WHO[i] + ' · rekor ' + GM_HS[i], th: build(gameSpec(i)), icon: i })), i => go(i === 3 ? DjPick() : Game(i)), { hint: 'BAS: OYNA   GERİ: DÖN' });
 }
 
 /* ---- hile modu: Kasane Teto temasında ana menüde Geri 5 sn → Konami kodu ---- */
