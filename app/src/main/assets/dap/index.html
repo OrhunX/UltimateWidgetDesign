@@ -1163,7 +1163,7 @@ function drawViz(r, c, t, en = 1) {
     }
     ctx.save(); ctx.rotate(P.playing ? t * .0006 : 0);
     ctx.beginPath(); ctx.arc(0, 0, r0, 0, 7); ctx.clip();
-    ctx.drawImage(coverOf(cur(), 80), -r0, -r0, r0 * 2, r0 * 2);
+    vinyl(coverOf(cur(), 80), 0, 0, r0);
     ctx.restore();
     ctx.lineWidth = 2; ctx.strokeStyle = sec; ctx.beginPath(); ctx.arc(0, 0, r0, 0, 7); ctx.stroke();
     ctx.restore();
@@ -1772,25 +1772,28 @@ function discDraw(s, tr, cx, cy, t) {
   const boost = k >= 0 && k <= 1 ? 40 * Math.pow(Math.sin(Math.PI * k), 2) : 0;
   const w = s.dVel + boost;
   s.dAng = (s.dAng + w * dt) % (Math.PI * 2);
-  const x = s.dShown, R = 54, r = 50;
-  /* plak kılıfı (tema rengi) */
-  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-.17 + Math.sin(t * .0015) * .01); ctx.fillStyle = theme.acc; ctx.fillRect(-51, -51, 102, 102); ctx.restore();
-  gCirc(cx, cy, R, [12, 12, 14], 1);
-  const pic = (ang, al) => {
-    ctx.save(); ctx.globalAlpha = al; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip();
-    ctx.translate(cx, cy); ctx.rotate(ang); ctx.drawImage(coverOf(x, 100), -r, -r, r * 2, r * 2); ctx.restore();
-  };
-  pic(s.dAng, 1);
-  if (w > 12) { const bl = Math.min(.5, (w - 12) / 40); pic(s.dAng - .12, bl); pic(s.dAng - .24, bl * .6); }   /* hızlıyken bulanık */
-  /* oluklar ve ışık yansıması (dönmez) */
-  [44, 37, 30].forEach(rr => gRing(cx, cy, rr, 1, [0, 0, 0], .28));
-  gRing(cx, cy, r, 1.5, [0, 0, 0], .5);
-  gArc(cx, cy, 40, -2.6, -1.9, 9, [255, 255, 255], .10);
-  gArc(cx, cy, 40, .55, 1.25, 9, [255, 255, 255], .07);
-  /* etiket ve delik */
-  gCirc(cx, cy, 10, cssRgb(theme.acc), 1);
-  gCirc(cx + Math.cos(s.dAng) * 6, cy + Math.sin(s.dAng) * 6, 1.3, [255, 255, 255], .7);   /* dönüşü belli eden nokta */
-  gCirc(cx, cy, 3, [8, 8, 10], 1);
+  const x = s.dShown;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-.17 + Math.sin(t * .0015) * .01); ctx.fillStyle = theme.acc; ctx.fillRect(-51, -51, 102, 102); ctx.restore();   /* arkada tema renginde kare */
+  vinyl(coverOf(x, 100), cx, cy, 54, s.dAng);
+}
+/* şarkı kapağı plak gibi: kapak daireye sığdırılır, ortada kapağın renginde etiket ve minik delik, üstte hafif parlama */
+const AVG = new WeakMap(), _avgC = document.createElement('canvas'); _avgC.width = _avgC.height = 16;
+function avgColor(img) {   /* kapağın ortalama rengi, resim başına bir kez */
+  let c = AVG.get(img);
+  if (c) return c;
+  try { const x = _avgC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 16, 16); x.drawImage(img, 0, 0, 16, 16); const d = x.getImageData(0, 0, 16, 16).data; c = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { c[0] += d[i]; c[1] += d[i + 1]; c[2] += d[i + 2]; } c = c.map(v => v / 256); } catch (e) { c = [128, 128, 128]; }
+  AVG.set(img, c); return c;
+}
+function vinyl(img, cx, cy, r, ang = 0, a = 1) {
+  ctx.save(); ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip();
+  ctx.translate(cx, cy); if (ang) ctx.rotate(ang); ctx.drawImage(img, -r, -r, r * 2, r * 2); ctx.restore();
+  const c = avgColor(img);
+  gRing(cx, cy, r - .5, Math.max(1, r * .03), [0, 0, 0], .43 * a);
+  if (r >= 18) gRing(cx, cy, r * .72, 1, [0, 0, 0], .18 * a);                          /* bir oluk */
+  gArc(cx, cy, r * .74, -2.6, -1.85, Math.max(2, r * .16), [255, 255, 255], .12 * a);  /* parlama */
+  gCirc(cx, cy, r * .24, c.map(v => v * .55), a);                                      /* etiket kenarı */
+  gCirc(cx, cy, r * .21, c, a);                                                         /* etiket: kapağın rengi */
+  gCirc(cx, cy, Math.max(1.2, r * .05), [10, 10, 12], a);                               /* delik */
 }
 function NowPlaying() {
   const s = { isNP: true };
@@ -2218,7 +2221,7 @@ function trackDraw() {
   poly([[-30, 0], [350, 0], [349, 1.6], [-30, 1.6]], '#fff', .35);
   const tx = 92, plain = (str, x, y, size, c, max, f) => T(str, x, y, { f, size, c, max });
   if (dlg.kind === 'track') {
-    ctx.drawImage(coverOf(tr, 90), 12, 4, 64, 64);
+    vinyl(coverOf(tr, 90), 44, 36, 32);
     plain(npName() ? `${dlg.label} · ${npName()}` : dlg.label, tx, 17, 11.5, theme.acc2, 230);
     plain(tr.t, tx, 40, 17, '#fff', 205);
     plain(tr.a, tx, 59, 14, theme.acc, 130);
