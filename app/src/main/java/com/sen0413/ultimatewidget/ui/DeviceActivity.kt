@@ -35,6 +35,7 @@ import com.sen0413.ultimatewidget.dap.DapCover
 import com.sen0413.ultimatewidget.dap.DapOffline
 import com.sen0413.ultimatewidget.dap.Mp3Fetcher
 import com.sen0413.ultimatewidget.data.ArtLoader
+import com.sen0413.ultimatewidget.data.ArtStore
 import com.sen0413.ultimatewidget.data.LocalTrack
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.data.RepeatMode
@@ -566,9 +567,11 @@ class DeviceActivity : Activity() {
         }
         if (kind == "lib") {
             val t = sentLibrary.getOrNull(a) ?: return null
-            return t.artUri?.let { runBlocking { ArtLoader.loadReal(ctx, it) } }
+            return runBlocking { ArtStore.load(ctx, t.title, t.artist) }
+                ?: t.artUri?.let { runBlocking { ArtLoader.loadReal(ctx, it) } }
         }
         val e = sentLists.getOrNull(a)?.entries?.getOrNull(b) ?: return null
+        runBlocking { ArtStore.load(ctx, e.title, e.artist) }?.let { return it }   // the cover the app keeps for this song
         if (e.isLocal) {
             val art = e.mediaUri?.let { uri -> sentLibrary.firstOrNull { it.uri == uri }?.artUri } ?: return null
             return runBlocking { ArtLoader.loadReal(ctx, art) }
