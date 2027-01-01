@@ -92,6 +92,58 @@ object DapCover {
         null
     }
 
+    /** The sharper copy of a song's cover kept for the app's own player (offline mode). */
+    private fun appFileFor(context: Context, videoId: String): File = File(Mp3Fetcher.libraryDir(context), "$videoId.jpg")
+
+    /**
+     * The cover for a sent song when the app itself plays its MP3 (the files carry no art):
+     * the kept large copy, else downloaded once now (when online) and kept, else the player's
+     * small cover, else null. Runs on a background thread.
+     */
+    fun appArt(context: Context, mp3: File): Bitmap? {
+        val videoId = mp3.name.removeSuffix(".mp3")
+        if (mp3.parentFile != Mp3Fetcher.libraryDir(context) || !DapSource.isValid(videoId)) return null
+        val big = appFileFor(context, videoId)
+        if (big.isFile) BitmapFactory.decodeFile(big.path)?.let { return it }
+        try {
+            if (online(context)) DapSource.thumbnail(videoId)?.replace("/mqdefault.jpg", "/hqdefault.jpg")?.let { download(it) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.let { src ->
+                val side = minOf(src.width, src.height)
+                val square = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+                val scaled = if (side > APP_SIZE) Bitmap.createScaledBitmap(square, APP_SIZE, APP_SIZE, true) else square
+                val tmp = File(big.parentFile, "$videoId.jpg.tmp")
+                tmp.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                if (!tmp.renameTo(big)) tmp.delete()
+                return scaled
+            }
+        } catch (e: Exception) {
+            Log.i(TAG, "no large cover for $videoId now: ${e.message}")
+        }
+        return fromRgb565(fileFor(context, videoId))
+    }
+
+    private fun online(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    /** The player's small cover file back as a picture. */
+    private fun fromRgb565(file: File): Bitmap? {
+        if (!file.isFile || file.length() != BYTES.toLong()) return null
+        val b = file.readBytes()
+        val px = IntArray(SIZE * SIZE)
+        for (i in px.indices) {
+            val v = (b[2 * i].toInt() and 0xFF) or ((b[2 * i + 1].toInt() and 0xFF) shl 8)
+            val r = (v shr 11) and 0x1F
+            val g = (v shr 5) and 0x3F
+            val bl = v and 0x1F
+            px[i] = (0xFF shl 24) or (((r shl 3) or (r shr 2)) shl 16) or (((g shl 2) or (g shr 4)) shl 8) or ((bl shl 3) or (bl shr 2))
+        }
+        return Bitmap.createBitmap(px, SIZE, SIZE, Bitmap.Config.ARGB_8888)
+    }
+
+    private const val APP_SIZE = 400
+
     private fun drawCropped(canvas: Canvas, bitmap: Bitmap, target: RectF) {
         val side = minOf(bitmap.width, bitmap.height)
         val left = (bitmap.width - side) / 2

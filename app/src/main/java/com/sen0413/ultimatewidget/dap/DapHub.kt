@@ -261,6 +261,7 @@ object DapHub {
         dir.listFiles()?.forEach { f ->
             if (f.isFile && f.name.endsWith(".mp3") && f.delete()) removed++
             if (f.isFile && f.name.endsWith(".cov")) f.delete()
+            if (f.isFile && f.name.endsWith(".jpg")) f.delete()
         }
         File(dir, "tmp").deleteRecursively()
         DapPrefs.clearSongChoices(context)
@@ -506,6 +507,9 @@ object DapHub {
         }
         Mp3Fetcher.libraryDir(app).listFiles { f -> f.isFile && f.name.endsWith(".cov") }?.forEach {
             if (it.name.removeSuffix(".cov") !in wanted) it.delete()
+        }
+        Mp3Fetcher.libraryDir(app).listFiles { f -> f.isFile && f.name.endsWith(".jpg") }?.forEach {
+            if (it.name.removeSuffix(".jpg") !in wanted) it.delete()
         }
     }
 

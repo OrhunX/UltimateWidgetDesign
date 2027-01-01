@@ -44,6 +44,10 @@ object ArtLoader {
 
     private fun decode(context: Context, uri: String): Bitmap? = runCatching {
         val parsed = Uri.parse(uri)
+        // A song sent to the DAP, played offline: its MP3 has no art, the cover is kept beside it.
+        if (parsed.scheme == "file" && parsed.path?.endsWith(".mp3") == true) {
+            return@runCatching com.sen0413.ultimatewidget.dap.DapCover.appArt(context, java.io.File(parsed.path!!))
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && parsed.scheme == "content") {
             context.contentResolver.loadThumbnail(parsed, Size(SIZE, SIZE), null)
         } else {

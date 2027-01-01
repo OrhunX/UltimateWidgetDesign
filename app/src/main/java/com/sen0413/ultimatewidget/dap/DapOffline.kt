@@ -19,7 +19,8 @@ object DapOffline {
     class Song(val videoId: String, val track: LocalTrack)
     class OfflineList(val name: String, val songs: List<Song>)
 
-    private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+    private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,40}")
+    private fun validId(id: String) = SAFE_ID.matches(id) && DapSource.isValid(id)
     private val lengths = ConcurrentHashMap<String, Long>()
 
     /** The video chosen for a playlist row, the same way a send picks it. */
@@ -52,13 +53,13 @@ object DapOffline {
 
     /** The downloaded MP3 of [videoId], or null when it is not on the phone. */
     fun file(context: Context, videoId: String): File? {
-        if (!VIDEO_ID.matches(videoId)) return null
+        if (!validId(videoId)) return null
         val f = Mp3Fetcher.fileFor(context, videoId)
         return if (f.isFile && f.length() >= 10_000) f else null
     }
 
     private fun mapFile(context: Context, videoId: String): File? =
-        if (VIDEO_ID.matches(videoId)) File(File(context.filesDir, "dapmaps").also { it.mkdirs() }, "$videoId.json") else null
+        if (validId(videoId)) File(File(context.filesDir, "dapmaps").also { it.mkdirs() }, "$videoId.json") else null
 
     /** The song map the page saved earlier, or "" when there is none. */
     fun loadMap(context: Context, videoId: String): String =
