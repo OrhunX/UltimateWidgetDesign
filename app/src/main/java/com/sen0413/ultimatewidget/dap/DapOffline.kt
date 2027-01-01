@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object DapOffline {
     class Song(val videoId: String, val track: LocalTrack)
-    class OfflineList(val name: String, val songs: List<Song>)
+    class OfflineList(val name: String, val songs: List<Song>, val source: Playlist)
 
     private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,40}")
     private fun validId(id: String) = SAFE_ID.matches(id) && DapSource.isValid(id)
@@ -42,7 +42,7 @@ object DapOffline {
                 val length = if (e.durationMs > 0) e.durationMs else lengths.getOrPut(id) { Mp3Fetcher.durationSec(file) * 1000L }
                 Song(id, LocalTrack("dap:$id", e.title, e.artist, length, Uri.fromFile(file).toString()))
             }
-            if (songs.isEmpty()) null else OfflineList(pl.name, songs)
+            if (songs.isEmpty()) null else OfflineList(pl.name, songs, pl)
         }
 
     /** Every offline song once, in the order first met. */

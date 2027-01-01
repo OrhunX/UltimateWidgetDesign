@@ -52,6 +52,20 @@ object DapCover {
      * playlist color, else a 2x2 collage of the first four songs' covers. Null if drawing fails.
      */
     fun playlist(context: Context, playlist: Playlist): ByteArray? = try {
+        toRgb565(drawPlaylist(context, playlist))
+    } catch (e: Exception) {
+        Log.w(TAG, "playlist cover failed: ${e.message}")
+        null
+    }
+
+    /** True when the user gave the playlist a cover of its own: a photo or an emoji. */
+    fun hasOwnCover(playlist: Playlist): Boolean = playlist.coverPath != null || playlist.emoji.isNotEmpty()
+
+    /** The playlist's own cover as a picture, for the DAP look; null when it has none. */
+    fun ownCover(context: Context, playlist: Playlist): Bitmap? =
+        if (hasOwnCover(playlist)) runCatching { drawPlaylist(context, playlist) }.getOrNull() else null
+
+    private fun drawPlaylist(context: Context, playlist: Playlist): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val full = RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat())
@@ -86,10 +100,7 @@ object DapCover {
                 }
             }
         }
-        toRgb565(bitmap)
-    } catch (e: Exception) {
-        Log.w(TAG, "playlist cover failed: ${e.message}")
-        null
+        return bitmap
     }
 
     /** The sharper copy of a song's cover kept for the app's own player (offline mode). */

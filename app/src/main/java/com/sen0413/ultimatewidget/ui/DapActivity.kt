@@ -10,7 +10,9 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -75,6 +77,7 @@ class DapActivity : Activity() {
     private lateinit var stopButton: TextView
     private lateinit var ssidInput: EditText
     private lateinit var passInput: EditText
+    private lateinit var searchInput: EditText
     private lateinit var playlistsBox: LinearLayout
     private lateinit var songsBox: LinearLayout
 
@@ -109,6 +112,16 @@ class DapActivity : Activity() {
         passInput.setText(DapPrefs.wifiPass(this))
         playlistsBox = column {}
         songsBox = column {}
+        searchInput = input(getString(R.string.dap_search_hint), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).apply {
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    handler.removeCallbacks(searchNow)
+                    handler.postDelayed(searchNow, 200)
+                }
+            })
+        }
         sendButton = pill(getString(R.string.dap_send), filled = true) { send() }
         checkButton = pill(getString(R.string.dap_check), filled = false) { check() }
         fixButton = pill(getString(R.string.dap_fix_failed, 0), filled = false) { fixFailed() }
@@ -182,6 +195,7 @@ class DapActivity : Activity() {
                     onlyToCheck = it
                     showSongs(DapHub.ui.value.songs)
                 }, top = dp(8))
+                add(searchInput, top = dp(8))
                 add(songsBox, top = dp(8))
             }, top = dp(16))
         }
@@ -203,7 +217,7 @@ class DapActivity : Activity() {
         setContentView(root)
 
         jobs += HubController.scope.launch { DapHub.ui.collect { queueRender() } }
-        jobs += HubController.scope.launch { HubController.playlists.playlists.collect { showPlaylists(it) } }
+        jobs += HubController.scope.launch { HubController.playlists.playlists.collect { showPlaylists(it); DapHub.showSaved(this@DapActivity, it) } }
         render()
     }
 
@@ -322,12 +336,19 @@ class DapActivity : Activity() {
                 if (!selected.add(pl.id)) selected.remove(pl.id)
                 c.setChipSelected(pl.id in selected)
                 DapPrefs.setSelected(this, selected)
+                DapHub.showSaved(this, HubController.playlists.playlists.value)
             }
             playlistsBox.add(c, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), top = dp(8))
         }
     }
 
     private var onlyToCheck = true
+    private val searchNow = Runnable { showSongs(DapHub.ui.value.songs) }
+
+    /** Lower case without accents (Turkish letters included), so "sarki" finds "Şarkı". */
+    private fun plain(text: String): String =
+        java.text.Normalizer.normalize(text.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "").replace('ı', 'i')
     private var shownRunning = false
 
     private fun showSongs(songs: List<DapHub.SongState>) {
@@ -338,7 +359,17 @@ class DapActivity : Activity() {
         }
         val busy = DapHub.ui.value.running
         // While working, everything is shown; afterwards only the songs that need a look (if chosen).
-        val visible = if (onlyToCheck && !busy) songs.filter { it.needsCheck } else songs
+        // A search looks through every song, by title or artist; each typed word must be found.
+        val words = plain(searchInput.text.toString()).split(' ').filter { it.isNotBlank() }
+        val visible = when {
+            words.isNotEmpty() -> songs.filter { s -> plain("${s.title} ${s.artist}").let { t -> words.all(t::contains) } }
+            onlyToCheck && !busy -> songs.filter { it.needsCheck }
+            else -> songs
+        }
+        if (visible.isEmpty() && words.isNotEmpty()) {
+            songsBox.add(label(getString(R.string.dap_search_none), TextRole.CAPTION, Ink.MIST))
+            return
+        }
         if (visible.isEmpty()) {
             songsBox.add(label(getString(R.string.dap_all_sure, songs.size), TextRole.CAPTION, Ink.LAVENDER))
             return

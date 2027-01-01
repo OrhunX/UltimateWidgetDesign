@@ -459,6 +459,7 @@ class DeviceActivity : Activity() {
                 put("n", list.name)
                 put("src", sources.take(2).joinToString(" + "))
                 put("tr", songs)
+                put("cov", DapCover.hasOwnCover(list))
             })
         }
         val lib = JSONArray()
@@ -476,7 +477,7 @@ class DeviceActivity : Activity() {
         for (list in lists) {
             val songs = JSONArray()
             for (s in list.songs) songs.put(song(s.track.title, s.track.artist, s.track.durationMs).put("v", s.videoId))
-            pls.put(JSONObject().put("n", list.name).put("src", "Cihaza gönderilenler").put("tr", songs))
+            pls.put(JSONObject().put("n", list.name).put("src", "Cihaza gönderilenler").put("tr", songs).put("cov", DapCover.hasOwnCover(list.source)))
         }
         val lib = JSONArray()
         for (s in library) lib.put(song(s.track.title, s.track.artist, s.track.durationMs).put("v", s.videoId))
@@ -549,7 +550,8 @@ class DeviceActivity : Activity() {
         val bytes = if (gen == listGen && kind != null && a != null) {
             listCovers.get(key) ?: runCatching { listCover(kind, a, b) }.getOrNull()?.let { bmp ->
                 val out = ByteArrayOutputStream()
-                CoverTrim.square(bmp, LIST_COVER).compress(Bitmap.CompressFormat.JPEG, 85, out)
+                // a playlist's own cover is already square and drawn as the user chose it: no trimming
+                (if (kind == "plc") Bitmap.createScaledBitmap(bmp, LIST_COVER, LIST_COVER, true) else CoverTrim.square(bmp, LIST_COVER)).compress(Bitmap.CompressFormat.JPEG, 85, out)
                 out.toByteArray().also { listCovers.put(key, it) }
             }
         } else null
@@ -560,6 +562,10 @@ class DeviceActivity : Activity() {
     /** The cover of a song in the lists sent to the page: its file's art, a sent song's kept cover, or its matched video's thumbnail. */
     private fun listCover(kind: String, a: Int, b: Int): Bitmap? {
         val ctx = applicationContext
+        if (kind == "plc") {
+            val list = (if (offline) sentOffline.getOrNull(a)?.source else sentLists.getOrNull(a)) ?: return null
+            return DapCover.ownCover(ctx, list)
+        }
         if (offline) {
             val t = if (kind == "pl") sentOffline.getOrNull(a)?.songs?.getOrNull(b)?.track else sentOfflineLib.getOrNull(a)
             val path = t?.uri?.let { Uri.parse(it).path } ?: return null

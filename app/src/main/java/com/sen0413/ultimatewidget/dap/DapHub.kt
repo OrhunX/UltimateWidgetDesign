@@ -273,6 +273,39 @@ object DapHub {
     }
 
     /** Only finds the video for every song, without downloading, so the matches can be checked first. */
+    /** True while the song list shows the stored choices ([showSaved]) and not the result of a check or a send. */
+    @Volatile private var savedList = false
+
+    /**
+     * Fills the song list with what was chosen and downloaded earlier, without searching or using the
+     * network, so a song can be found and its video changed right away. Does nothing once a check or send ran.
+     */
+    fun showSaved(context: Context, playlists: List<Playlist>) {
+        app = context.applicationContext
+        if (isRunning() || (_ui.value.songs.isNotEmpty() && !savedList)) return
+        scope.launch {
+            val selected = DapPrefs.selected(app)
+            val entries = LinkedHashMap<String, PlaylistEntry>()
+            for (pl in playlists) if (pl.id in selected) for (e in pl.entries) entries.putIfAbsent(DapResolver.keyOf(e), e)
+            val songs = entries.filterValues { !it.isLocal }.map { (k, e) ->
+                val manual = DapPrefs.override(app, k)
+                val id = manual ?: DapPrefs.resolved(app, k) ?: e.mediaId?.takeIf(YouTubeLink::isVideoId) ?: ""
+                val have = id.isNotEmpty() && DapSource.isValid(id) && Mp3Fetcher.fileFor(app, id).length() >= 10_000
+                SongState(
+                    k, e.title, e.artist,
+                    phase = if (have) Phase.READY else if (id.isNotEmpty()) Phase.CHECKED else Phase.WAITING,
+                    durationSec = DapMatch.toSeconds(e.durationMs), videoId = id,
+                    match = if (id.isEmpty()) "" else DapPrefs.label(app, id) ?: DapSource.pageUrl(id),
+                    manual = manual != null, sure = id == e.mediaId || DapPrefs.sure(app, k),
+                )
+            }
+            _ui.update { ui ->
+                if (isRunning() || (ui.songs.isNotEmpty() && !savedList)) ui
+                else { savedList = true; ui.copy(songs = songs) }
+            }
+        }
+    }
+
     fun preview(context: Context, refreshPlaylists: Boolean) {
         app = context.applicationContext
         if (isRunning()) return
@@ -344,6 +377,7 @@ object DapHub {
         }
         val entries = LinkedHashMap<String, PlaylistEntry>()
         for (pl in playlists) for (e in pl.entries) entries.putIfAbsent(DapResolver.keyOf(e), e)
+        savedList = false
         _ui.update { ui ->
             ui.copy(songs = entries.map { (k, e) -> SongState(k, e.title, e.artist, Phase.WAITING, durationSec = DapMatch.toSeconds(e.durationMs)) })
         }
