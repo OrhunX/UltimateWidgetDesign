@@ -23,11 +23,14 @@ import android.view.WindowInsets
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.sen0413.ultimatewidget.dap.DapOffline
 import com.sen0413.ultimatewidget.data.LocalTrack
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.data.RepeatMode
@@ -37,13 +40,16 @@ import com.sen0413.ultimatewidget.hub.SourceKind
 import com.sen0413.ultimatewidget.ui.kit.Appearance
 import com.sen0413.ultimatewidget.visualizer.VisualizerEngine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
 import kotlin.math.roundToInt
 
 /**
@@ -64,6 +70,11 @@ class DeviceActivity : Activity() {
     /** What the page was last given, in the same order, so its indexes can be played. */
     private var sentLists: List<Playlist> = emptyList()
     private var sentLibrary: List<LocalTrack> = emptyList()
+
+    /** Offline mode (set on the player's settings screen): only the songs sent to the player, from this phone's copies. */
+    private var offline = false
+    private var sentOffline: List<DapOffline.OfflineList> = emptyList()
+    private var sentOfflineLib: List<LocalTrack> = emptyList()
     private var lastState: HubState? = null
     private var coverKey: Any? = null
     private var coverSent = false
@@ -88,6 +99,7 @@ class DeviceActivity : Activity() {
         super.onCreate(savedInstanceState)
         Appearance.load(this)
         drawEdgeToEdge()
+        offline = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_OFFLINE, false)
 
         web = WebView(this).apply {
             setBackgroundColor(BACKGROUND)
@@ -103,6 +115,20 @@ class DeviceActivity : Activity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     pageReady = true
                     sendEverything()
+                }
+
+                /** https://dap.local/mp3/<video id>: a song sent to the player, read by the rhythm game to map it. */
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val url = request.url
+                    if (url.host != SONG_HOST) return null
+                    val id = url.pathSegments.takeIf { it.size == 2 && it[0] == "mp3" }?.get(1)
+                    val file = id?.let { DapOffline.file(this@DeviceActivity, it) }
+                    val headers = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store")
+                    return if (file != null) {
+                        WebResourceResponse("audio/mpeg", null, 200, "OK", headers + ("Content-Length" to file.length().toString()), FileInputStream(file))
+                    } else {
+                        WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, "".byteInputStream())
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -290,6 +316,24 @@ class DeviceActivity : Activity() {
             }
         }
 
+        /** Offline mode switched on the player's settings screen (also sent once when the page starts). */
+        @JavascriptInterface
+        fun offline(on: Int) = runOnUiThread {
+            val want = on == 1
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_OFFLINE, want).apply()
+            if (want != offline) {
+                offline = want
+                sendLists()
+            }
+        }
+
+        /** Rhythm game: the map saved for a sent song ("" when there is none yet). */
+        @JavascriptInterface
+        fun mapLoad(videoId: String): String = DapOffline.loadMap(this@DeviceActivity, videoId)
+
+        @JavascriptInterface
+        fun mapSave(videoId: String, data: String) = DapOffline.saveMap(this@DeviceActivity, videoId, data)
+
         @JavascriptInterface
         fun tick() = runOnUiThread { web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
@@ -321,6 +365,10 @@ class DeviceActivity : Activity() {
                 waitFor(r)
                 HubController.seekTo(r.positionMs)
             }
+            r.mediaUri?.startsWith("file:") == true -> {   // an offline song: back to its list where it was
+                val idx = sentOfflineLib.indexOfFirst { it.uri == r.mediaUri }
+                if (idx >= 0) HubController.playLibrary(sentOfflineLib, idx, r.positionMs) else HubController.setPlaying(true)
+            }
             else -> {
                 val lib = HubController.library.tracks.value
                 var idx = if (r.mediaUri != null) lib.indexOfFirst { it.uri == r.mediaUri } else -1
@@ -340,6 +388,17 @@ class DeviceActivity : Activity() {
     }
 
     private fun playFromPage(kind: String, a: Int, b: Int) {
+        if (offline) {   // the phone's copies, played by our own player
+            HubController.scope.launch {
+                when (kind) {
+                    "pl" -> sentOffline.getOrNull(a)?.let { list ->
+                        if (b in list.songs.indices) HubController.playLibrary(list.songs.map { it.track }, b)
+                    }
+                    "lib" -> if (a in sentOfflineLib.indices) HubController.playLibrary(sentOfflineLib, a)
+                }
+            }
+            return
+        }
         HubController.scope.launch {
             when (kind) {
                 "pl" -> sentLists.getOrNull(a)?.let { list ->
@@ -361,6 +420,14 @@ class DeviceActivity : Activity() {
 
     private fun sendLists() {
         if (!pageReady) return
+        if (offline) {
+            val playlists = HubController.playlists.playlists.value
+            HubController.scope.launch {
+                val lists = withContext(Dispatchers.IO) { DapOffline.lists(this@DeviceActivity, playlists) }
+                if (offline && pageReady) sendOfflineLists(lists)
+            }
+            return
+        }
         val lists = HubController.playlists.playlists.value.filter { it.entries.isNotEmpty() }
         val library = HubController.library.tracks.value
         sentLists = lists
@@ -379,6 +446,22 @@ class DeviceActivity : Activity() {
         val lib = JSONArray()
         for (t in library) lib.put(song(t.title, t.artist, t.durationMs))
         call("DAPB.lib", JSONObject().put("pls", pls).put("lib", lib).toString())
+    }
+
+    /** Offline: the playlists cut down to the songs on this phone; each song carries its video id ("v") for the game. */
+    private fun sendOfflineLists(lists: List<DapOffline.OfflineList>) {
+        val library = DapOffline.library(lists)
+        sentOffline = lists
+        sentOfflineLib = library.map { it.track }
+        val pls = JSONArray()
+        for (list in lists) {
+            val songs = JSONArray()
+            for (s in list.songs) songs.put(song(s.track.title, s.track.artist, s.track.durationMs).put("v", s.videoId))
+            pls.put(JSONObject().put("n", list.name).put("src", "Cihaza gönderilenler").put("tr", songs))
+        }
+        val lib = JSONArray()
+        for (s in library) lib.put(song(s.track.title, s.track.artist, s.track.durationMs).put("v", s.videoId))
+        call("DAPB.lib", JSONObject().put("pls", pls).put("lib", lib).put("off", true).toString())
     }
 
     private fun song(title: String, artist: String, durationMs: Long) = JSONObject().apply {
@@ -556,5 +639,8 @@ class DeviceActivity : Activity() {
         private const val COVER_SIZE = 160
         private const val REQUEST_PERMISSIONS = 61
         private const val REQUEST_FILE = 62
+        private const val PREFS = "dap_view"
+        private const val KEY_OFFLINE = "offline"
+        private const val SONG_HOST = "dap.local"
     }
 }

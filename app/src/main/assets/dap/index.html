@@ -936,7 +936,7 @@ const P = { pl: 0, i: 11, pos: 84, playing: true, vol: 32 };
 const S = {   /* ayarlar */
   out: 'Kulaklık', spkMax: 70, bright: 80, scrOff: '30 sn', sleep: 'Kapalı', anim: 'Tam', clock: '24 saat',
   shuffle: 'Kapalı', repeat: 'Liste', gapless: 'Açık', wifi: null, wifiOn: true, btOn: true, boost: false, sfx: 'Açık', sfxVol: 60, pack: 'Dahili',
-  clockSt: 'Klasik', menuSt: 'Klasik', hsens: 5, djDiff: 1,
+  clockSt: 'Klasik', menuSt: 'Klasik', hsens: 5, djDiff: 1, offline: 'Kapalı',
 };
 /* tema hassasiyeti (1..10, 5 varsayılan): bas sıçraması bu eşiği aşınca vuruş sayılır */
 const hitThr = () => .035 * Math.pow(1.25, 5 - (S.hsens || 5));
@@ -978,10 +978,15 @@ const npName = () => LIVE.on && LIVE.tr ? (LIVE.pl || '') : ((PLS[P.pl] && PLS[P
 const npPos = () => LIVE.on && LIVE.tr ? [LIVE.i + 1, LIVE.n] : [P.i + 1, (PLS[P.pl] && PLS[P.pl].tr.length) || 0];
 const DAPB = {
   lib(o) {
-    const mkT = (x, go) => ({ t: x.t || '?', a: x.a || '', d: x.d > 0 ? Math.round(x.d) : 0, h: hueOf((x.t || '') + (x.a || '')), go });
+    const mkT = (x, go) => ({ t: x.t || '?', a: x.a || '', d: x.d > 0 ? Math.round(x.d) : 0, h: hueOf((x.t || '') + (x.a || '')), go, v: x.v });
     const pls = (o.pls || []).map((p, pi) => ({ n: p.n, src: p.src || '', tr: (p.tr || []).map((x, k) => mkT(x, ['pl', pi, k])) })).filter(p => p.tr.length);
     let lib = (o.lib || []).map((x, k) => mkT(x, ['lib', k, 0]));
-    if (!pls.length && !lib.length) return;   /* telefonda hiç şarkı yoksa örnek veri kalsın */
+    if (o.off && !pls.length && !lib.length) {   /* çevrimdışı ama cihaza gönderilmiş şarkı yok */
+        LIVE.data = true; PLS.length = 0; LIB.length = 0; P.pl = 0; P.i = 0;
+        PLS.push({ n: 'Çevrimdışı', src: 'Cihaza gönderilen şarkı yok', tr: [] });
+        toast('ÇEVRİMDIŞI MOD', 'Cihaza gönderilmiş şarkı bulunamadı'); return;
+      }
+      if (!pls.length && !lib.length) return;   /* telefonda hiç şarkı yoksa örnek veri kalsın */
     LIVE.data = true;
     if (!lib.length) { const m = new Map(); pls.forEach(p => p.tr.forEach(x => { const kk = x.t + '|' + x.a; if (!m.has(kk)) m.set(kk, x); })); lib = [...m.values()]; }
     lib.sort((a, b) => a.t.localeCompare(b.t, 'tr'));
@@ -1979,10 +1984,11 @@ function ThemeEditor(d, target) {
 
 /* --------- Ayarlar --------- */
 function Settings() {
-  const E = (l, opts, key, d) => ({ l, d, type: 'enum', opts, get: () => Math.max(0, opts.indexOf(S[key])), set: v => { S[key] = opts[v]; if (key === 'out') toast('ÇIKIŞ', S.out); if ((key === 'shuffle' || key === 'repeat') && LIVE.on) { LIVE.modesAt = now; Bridge('modes', S.shuffle === 'Açık' ? 1 : 0, ['Kapalı', 'Liste', 'Şarkı'].indexOf(S.repeat)); } } });
+  const E = (l, opts, key, d) => ({ l, d, type: 'enum', opts, get: () => Math.max(0, opts.indexOf(S[key])), set: v => { S[key] = opts[v]; if (key === 'out') toast('ÇIKIŞ', S.out); if (key === 'offline') { Bridge('offline', S.offline === 'Açık' ? 1 : 0); toast('ÇEVRİMDIŞI MOD', S.offline === 'Açık' ? 'Yalnız cihaza gönderilen şarkılar' : 'Kapatıldı'); } if ((key === 'shuffle' || key === 'repeat') && LIVE.on) { LIVE.modesAt = now; Bridge('modes', S.shuffle === 'Açık' ? 1 : 0, ['Kapalı', 'Liste', 'Şarkı'].indexOf(S.repeat)); } } });
   const rows = () => [
     E('Ses çıkışı', ['Kulaklık', 'Hoparlör'], 'out', 'Kulaklık amfisi ya da dahili hoparlör'),
     { l: 'Hoparlör ses sınırı', d: 'Küçük hoparlörü korur', type: 'range', min: 30, max: 100, step: 5, get: () => S.spkMax, set: v => S.spkMax = v, show: v => '%' + v },
+    E('Çevrimdışı mod', ['Kapalı', 'Açık'], 'offline', 'Yalnız cihaza gönderilen şarkılar, internetsiz çalar'),
     E('Karışık çal', ['Kapalı', 'Açık'], 'shuffle'),
     E('Tekrar', ['Kapalı', 'Liste', 'Şarkı'], 'repeat'),
     E('Boşluksuz geçiş', ['Kapalı', 'Açık'], 'gapless', 'Şarkılar arasında sessizlik yok'),
@@ -2705,6 +2711,36 @@ function Game(game, opt) {
     }
     g.nt.push({ t, lane, hit: false });
   };
+  /* sabit harita (yalnız yerel şarkılarda): şarkı bir kez çözümlenir, notalar şarkıdaki yerlerinden gelir */
+  const djMap = () => {
+    const tr = opt && opt.tr; if (!tr || !mapSrc(tr)) return;
+    if (!tr.mapSt) locMap(tr);
+    if (tr.mapSt === 'ok' && g.chDiff !== g.diff) {
+      const r = GMAP.build(tr.fx, tr.fx.hop, g.diff);
+      g.chDiff = g.diff; g.chart = r.notes.length >= 8 ? r.notes : null; g.chP = r.info.period;
+    }
+  };
+  const charted = () => !!(g.chart && g.chDiff === g.diff);
+  const chartStep = () => {
+    if (!charted()) return false;
+    g.period = g.chP;
+    if (g.leadAt) g.spos = -(g.leadAt - now);
+    else if (g.songK !== null && P.playing) {
+      const tgt = P.pos * 1000 - mapLat();
+      if (!g.synced) {   /* şarkı geç başladıysa girişte inen notalar da kayar */
+        g.synced = true; const lag = (now - g.playAt) - tgt;
+        if (lag > 0 && lag < 1500) g.nt.forEach(n => { if (!n.hit && !n.hold) n.t += lag; });
+      }
+      g.spos = tgt;
+    } else return true;
+    const C = g.chart;
+    while (g.chi < C.length && C[g.chi].t <= g.spos + DJT) {
+      const c = C[g.chi++], d = c.t - g.spos;
+      if (d < -60) continue;
+      g.nt.push(c.len ? { t: now + d, lane: c.lane, hit: false, len: c.len } : { t: now + d, lane: c.lane, hit: false });
+    }
+    return true;
+  };
   /* ıska: plak kayması sesi ve müzik bir anlık kısılıp geri gelir (ritim oyunlarındaki gibi) */
   const djMissFx = () => { if (now - g.missSfx < 140) return; g.missSfx = now; SFX.play('scratch'); duck(); };
   const judge = lane => {
@@ -2727,7 +2763,8 @@ function Game(game, opt) {
     if (g.health <= 0) over();
   };
   const dj = {
-    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9, -1e9, -1e9]; g.diff = (S.djDiff ?? 1) % 3; g.lanes = DJ_LANES[g.diff]; djLayout(g.diff); g.fullT = 0; g.playT = 0; g.missSfx = -1e9; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; g.ivs = []; g.beatN = 0; g.bar = null; g.spinUntil = 0; g.lastSpin = now; g.eLong = 0; g.spinFx = -1e9; g.eRef = .25; },
+    map: djMap, charted,
+    start() { g.song = null; g.songK = null; g.playAt = now; g.noSong = false; g.quietT = 0; g.lastPos = 0; g.djT0 = now; g.songDone = false; g.health = 1; g.combo = 0; g.maxCombo = 0; g.period = 545; g.genT = now + DJT; g.lastBeat = 0; g.runN = 0; g.runLane = -1; g.pop = null; g.nt = []; g.laneT = [-1e9, -1e9, -1e9, -1e9, -1e9]; g.diff = (S.djDiff ?? 1) % 3; g.lanes = DJ_LANES[g.diff]; djLayout(g.diff); g.fullT = 0; g.playT = 0; g.missSfx = -1e9; g.vang = 0; g.vspin = 0; g.actL = -1; g.actT = -1e9; g.ivs = []; g.beatN = 0; g.bar = null; g.spinUntil = 0; g.lastSpin = now; g.eLong = 0; g.spinFx = -1e9; g.eRef = .25; g.chi = 0; g.leadAt = 0; g.synced = false; },
     key(k) {
       /* kolay: yalnız teker · normal: Geri dışında her tuş BAS · zor: Önceki ve Sonraki kendi şeridinde */
       if (k === 'up') { g.vspin = -9; judge(0); }
@@ -2739,6 +2776,8 @@ function Game(game, opt) {
     },
     update(dt) {
       /* oyun seçilen şarkıyla biter: şarkı bitince (sonrakine geçince), durunca ya da başa sarınca puan ekranı */
+      if (g.leadAt && now >= g.leadAt) { g.leadAt = 0; djPlay(opt.pl, opt.i); g.playAt = now; }   /* sabit harita: giriş bitti, şarkı başlar */
+      if (g.leadAt) {} else
       if (g.songK === null) {   /* şarkının başlamasını bekle (telefonda birkaç yüz ms sürebilir) */
         if (P.playing && opt && djStarted(opt.tr, g.playAt)) { g.songK = songKey(); g.song = cur(); g.lastPos = P.pos; }
         else if (now - g.playAt > 6000) { g.noSong = true; over(); return; }
@@ -2748,6 +2787,7 @@ function Game(game, opt) {
         g.lastPos = P.pos;
         if (end) { g.songDone = true; over(); return; }
       }
+      if (!chartStep()) {
       if (beatHit) {
         /* tempo: son vuruş aralıklarının ortancası, 70-180 BPM aralığına katlanmış */
         if (g.lastBeat) {
@@ -2794,6 +2834,7 @@ function Game(game, opt) {
         g.genT += g.period;
       }
       g.eLong += (energy - g.eLong) * Math.min(1, dt * .8);
+      }
       if (g.songK !== null) { g.playT += dt; if (g.health >= .999) g.fullT += dt; }
       for (let i = g.nt.length - 1; i >= 0; i--) {
         const n = g.nt[i];
@@ -2896,7 +2937,7 @@ function Game(game, opt) {
       gRect(0, 19, W, 2, GW, .12); gRect(0, 19, W * fr, 2, LPURP, .9);
       T(opt ? opt.tr.t : '', 160, 232, { size: 10, al: 'center', it: true, c: 'rgba(255,255,255,.55)', max: 200 });
       const live = g.lastBeat && now - g.lastBeat < 2500;
-      T(Math.round(60000 / g.period) + ' BPM' + (live ? '' : ' (aranıyor)'), 304, 40, { size: 10, al: 'right', it: true, c: live ? gc(LC[0], .8) : 'rgba(140,140,150,.8)' });
+      T(Math.round(60000 / g.period) + ' BPM' + (live || charted() ? '' : ' (aranıyor)'), 304, 40, { size: 10, al: 'right', it: true, c: live ? gc(LC[0], .8) : 'rgba(140,140,150,.8)' });
     },
   };
 
@@ -3132,20 +3173,26 @@ function Game(game, opt) {
   };
 
   const M = [pong, snake, star, dj, rl][game];
-  const begin = () => { g.state = 1; g.tState = now; g.score = 0; g.shake = 0; g.rec = false; g.sh = []; M.start(); SFX.play('ok'); if (game === 3 && opt) { djPlay(opt.pl, opt.i); g.playAt = now; } };
+  const begin = () => { g.state = 1; g.tState = now; g.score = 0; g.shake = 0; g.rec = false; g.sh = []; M.start(); SFX.play('ok');
+    if (game === 3 && opt) {
+      if (dj.charted()) { g.leadAt = now + 1400; g.spos = -1400; g.period = g.chP; }   /* sabit harita: şarkı bir nota yolu kadar sonra başlar */
+      else { djPlay(opt.pl, opt.i); g.playAt = now; }
+    } };
+  const mapRun = () => game === 3 && opt && mapSrc(opt.tr) && (!opt.tr.mapSt || opt.tr.mapSt === 'run');
   const s = { isGame: true, sel: 0, g };
   if (game === 3) s.onLeave = djStop;   /* oyundan çıkınca şarkı da durur */
   M.start();   /* hazır ekranında arka planda oyun alanı görünsün */
   s.capture = k => {
     if (!['up', 'down', 'ok', 'play', 'next', 'prev'].includes(k)) return false;
     if (g.state !== 1) { if (k === 'play') return game === 3;   /* Plak: oyun dışında da müzik oyunun elinde */
-      if (game === 3 && (k === 'up' || k === 'down')) { S.djDiff = (((S.djDiff ?? 1) + (k === 'down' ? 1 : -1)) % 3 + 3) % 3; M.start(); SFX.play('move'); return true; }   /* teker: zorluk */ if (k === 'ok' && (g.state === 0 || now - g.tState > 700)) begin(); return true; }
+      if (game === 3 && (k === 'up' || k === 'down')) { S.djDiff = (((S.djDiff ?? 1) + (k === 'down' ? 1 : -1)) % 3 + 3) % 3; M.start(); SFX.play('move'); return true; }   /* teker: zorluk */ if (k === 'ok' && mapRun()) return true;   /* harita çıkarılırken başlamaz */ if (k === 'ok' && (g.state === 0 || now - g.tState > 700)) begin(); return true; }
     M.key(k); return true;
   };
   s.input = () => {};
   s.draw = (t, e, dtms) => {
     const dt = dtms / 1000;
     if (dt > 0) {
+      if (game === 3) dj.map();
       if (g.state === 1) M.update(dt);
       const grav = game >= 2 ? 0 : 260;
       for (let i = g.sh.length - 1; i >= 0; i--) { const p = g.sh[i]; p.life += dt; if (p.life >= p.max) { g.sh.splice(i, 1); continue; } p.vy += grav * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
@@ -3166,6 +3213,12 @@ function Game(game, opt) {
         T('REKOR ' + GM_HS[game], 20, 198, { f: FA, size: 14, sk: .15, c: theme.acc });
         if (game === 3 && opt) T('♪ ' + opt.tr.t + (opt.tr.a ? ' · ' + opt.tr.a : ''), 20, 216, { size: 11, it: true, c: acc2(.9), max: 280 });
         if (game === 3) T('◀ ' + DJ_DIFF[g.diff] + ' ▶', 300, 178, { f: FA, size: 13, al: 'right', sk: .15, c: gc(LC[[0, 1, 2][g.diff]], 1) });
+        if (game === 3 && opt && mapSrc(opt.tr) && !mapRun()) T(dj.charted() ? 'SABİT HARİTA' : 'CANLI MOD', 300, 124, { size: 10, al: 'right', it: true, c: dj.charted() ? gc(LC[3], .86) : 'rgba(150,150,160,.86)' });
+        if (mapRun()) {   /* ilk sefer: şarkı çözümleniyor */
+          const pr = Math.min(99, (opt.tr.prog || 0) * 100 | 0);
+          T('HARİTA ÇIKARILIYOR %' + pr, 300, 198, { f: FA, size: 12, al: 'right', sk: .15, c: 'rgba(255,255,255,.86)' });
+          gRect(200, 204, 100, 3, [255, 255, 255], .16); gRect(200, 204, pr, 3, LC[3], .9);
+        } else
         T('TAMAM: BAŞLA', 300, 198, { f: FA, size: 14, al: 'right', sk: .15, c: `rgba(255,255,255,${.63 + .35 * Math.sin(now * .007)})` });
       } else {
         T(String(g.score), 20, 160, { f: FA, size: 44, sk: .2, c: '#fff', stroke: 4, sc: theme.ink });
@@ -3179,6 +3232,214 @@ function Game(game, opt) {
   };
   return s;
 }
+/* ---- Gece Seti sabit haritası: cihazdaki ui/gmap.c'nin aynısı; uygulamada çevrimdışı modda cihaza gönderilen şarkılarla çalışır ---- */
+const GMAP = (() => {
+  const TARGET = 11025, HOP_S = .02322;
+  function biquad(type, f, q, fs) {
+    const w = 6.2831853 * f / fs, cw = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+    const b0 = type ? (1 + cw) / 2 : (1 - cw) / 2, b1 = type ? -(1 + cw) : 1 - cw;
+    return [b0 / a0, b1 / a0, b0 / a0, -2 * cw / a0, (1 - al) / a0];
+  }
+  const qdb = e => { const d = 10 * Math.log10(e + 1e-9); return clamp(Math.round((d + 90) * 255 / 90), 0, 255); };
+  /* ses -> adım başına (≈23 ms) bas / orta / tiz seviyesi (0..255 = -90..0 dB) */
+  async function analyze(buf, onProg) {
+    const rate = buf.sampleRate, ch = buf.numberOfChannels, N = buf.length;
+    const L = buf.getChannelData(0), R = ch > 1 ? buf.getChannelData(1) : L;
+    const dec = Math.max(1, Math.round(rate / TARGET)), er = rate / dec, hop = Math.round(er * HOP_S);
+    const c = [biquad(0, 150, .707, er), biquad(1, 300, .707, er), biquad(0, 2000, .707, er), biquad(1, 3000, .707, er)];
+    const z = [[0, 0], [0, 0], [0, 0], [0, 0]];
+    const bq = (k, x) => { const C = c[k], Z = z[k], y = C[0] * x + Z[0]; Z[0] = C[1] * x - C[3] * y + Z[1]; Z[1] = C[2] * x - C[4] * y; return y; };
+    const out = new Uint8Array(Math.ceil(N / dec / hop) * 3 + 3);
+    let acc = 0, accn = 0, e0 = 0, e1 = 0, e2 = 0, k = 0, n = 0;
+    const CH = 1 << 18;
+    for (let s = 0; s < N; s += CH) {
+      const end = Math.min(N, s + CH);
+      for (let i = s; i < end; i++) {
+        acc += (L[i] + R[i]) * .5;
+        if (++accn < dec) continue;
+        const x = acc / accn; acc = 0; accn = 0;
+        const lo = bq(0, x), mi = bq(2, bq(1, x)), hi = bq(3, x);
+        e0 += lo * lo; e1 += mi * mi; e2 += hi * hi;
+        if (++k < hop) continue;
+        out[3 * n] = qdb(e0 / k); out[3 * n + 1] = qdb(e1 / k); out[3 * n + 2] = qdb(e2 / k); n++;
+        e0 = e1 = e2 = 0; k = 0;
+      }
+      onProg && onProg(end / N);
+      await new Promise(r => setTimeout(r, 0));
+    }
+    return { fx: out.subarray(0, n * 3), n, hop: hop * 1000 / er };
+  }
+  const db = q => q * (90 / 255) - 90, amp = q => Math.pow(10, db(q) / 20);
+  const pct = (v, p) => { const a = Float32Array.from(v).sort(); return a.length ? a[(p * (a.length - 1)) | 0] : 0; };
+  const peakAt = (v, t, r) => { const c = Math.round(t); let m = 0; for (let i = c - r; i <= c + r; i++) if (i >= 0 && i < v.length && v[i] > m) m = v[i]; return m; };
+  const GMK = { HIT: 0, DROP: 1, BUILD: 2, HOLD: 3, CUE: 4 };
+  /* özelliklerden DJ hareketleri: lane 0 geri çevir, 1 BAS, 2 ileri çevir, 3 Önceki, 4 Sonraki; t ve len ms */
+  function build(F, hopMs, diff) {
+    const n = F.n, fx = F.fx, info = { period: 0, nbeats: 0, ndrops: 0, nholds: 0 };
+    if (n < 200 || hopMs <= 0) return { notes: [], info };
+    const LO = i => fx[3 * i], MI = i => fx[3 * i + 1], HI = i => fx[3 * i + 2];
+    const o = new Float32Array(n), ol = new Float32Array(n), sc = new Float32Array(n), bk = new Int32Array(n);
+    for (let i = 1; i < n; i++) {
+      const dl = db(LO(i)) - db(LO(i - 1)), dm = db(MI(i)) - db(MI(i - 1)), dh = db(HI(i)) - db(HI(i - 1));
+      ol[i] = dl > 0 ? dl : 0;
+      o[i] = (dl > 0 ? dl : 0) + (dm > 0 ? dm * .8 : 0) + (dh > 0 ? dh * .6 : 0);
+    }
+    let mean = 0, vr = 0;
+    for (let i = 0; i < n; i++) mean += o[i];
+    mean /= n;
+    for (let i = 0; i < n; i++) vr += (o[i] - mean) * (o[i] - mean);
+    const sd = Math.sqrt(vr / n) + 1e-6;
+    for (let i = 0; i < n; i++) o[i] = o[i] / sd;
+    /* tempo */
+    const lmin = (333 / hopMs) | 0, lmax = ((857 / hopMs + 1) | 0), acs = [];
+    let best = -1, bl = (500 / hopMs) | 0;
+    for (let Lg = lmin; Lg <= lmax && acs.length < 64; Lg++) {
+      let s = 0; const m = mean / sd;
+      for (let i = Lg; i < n; i++) s += (o[i] - m) * (o[i - Lg] - m);
+      const lg = Math.log2(Lg * hopMs / 500), w = Math.exp(-.5 * lg * lg / (.9 * .9));
+      acs.push(s / (n - Lg) * w);
+      if (acs[acs.length - 1] > best) { best = acs[acs.length - 1]; bl = Lg; }
+    }
+    const nl = acs.length;
+    const pick = (a, b) => { let bk2 = -1; for (let Lg = a; Lg <= b; Lg++) { const k = Lg - lmin; if (k >= 0 && k < nl && acs[k] >= .75 * best && (bk2 < 0 || acs[k] > acs[bk2])) bk2 = k; } if (bk2 >= 0) { bl = bk2 + lmin; best = acs[bk2]; } };
+    if (bl * hopMs > 706) pick(((bl / 2) | 0) - 1, ((bl / 2) | 0) + 1);
+    else if (bl * hopMs < 353) pick(bl * 2 - 1, bl * 2 + 1);
+    let Lf = bl;
+    { const k = bl - lmin; if (k > 0 && k < nl - 1) { const a = acs[k - 1], b = acs[k], c2 = acs[k + 1], d = a - 2 * b + c2; if (d < 0) Lf = bl + .5 * (a - c2) / d; } }
+    const P = Lf * hopMs;
+    info.period = P;
+    /* vuruşlar */
+    for (let i = 0; i < n; i++) {
+      let bp = 0, bi = -1;
+      const a0 = i - ((2 * Lf) | 0), a1 = i - ((Lf / 2) | 0);
+      for (let p = a0 < 0 ? 0 : a0; p <= a1; p++) { const r = Math.log((i - p) / Lf), v = sc[p] - 60 * r * r; if (bi < 0 || v > bp) { bp = v; bi = p; } }
+      sc[i] = o[i] + (bi >= 0 ? bp : 0); bk[i] = bi;
+    }
+    let end = n - 1;
+    for (let i = n - 1; i > n - 1 - (Lf | 0) && i > 0; i--) if (sc[i] > sc[end]) end = i;
+    const beats = [];
+    for (let i = end; i >= 0; i = bk[i]) { beats.push(i); if (bk[i] < 0) break; }
+    beats.reverse();
+    const nb = beats.length;
+    info.nbeats = nb;
+    if (nb < 8) return { notes: [], info };
+    let ph = 0, bph = -1;
+    for (let f = 0; f < 4; f++) { let s = 0; for (let k = f; k < nb; k += 4) s += peakAt(ol, beats[k], 1); if (s > bph) { bph = s; ph = f; } }
+    const E = new Float32Array(nb), S = new Float32Array(nb), on = new Float32Array(nb), onh = new Float32Array(nb), lo = new Float32Array(nb), tilt = new Float32Array(nb), hold = new Uint8Array(nb);
+    for (let k = 0; k < nb; k++) {
+      const a = beats[k] | 0, b = Math.min(n, k + 1 < nb ? beats[k + 1] | 0 : a + (Lf | 0));
+      let s = 0, tl = 0, c2 = 0;
+      for (let i = a; i < b; i++) { const la = amp(LO(i)), ma = amp(MI(i)), ha = amp(HI(i)); s += 10 * Math.log10(la * la + ma * ma + ha * ha + 1e-9); tl += db(HI(i)) - db(MI(i)); c2++; }
+      E[k] = c2 ? s / c2 : -90; tilt[k] = c2 ? tl / c2 : 0;
+      on[k] = peakAt(o, beats[k], 1); onh[k] = peakAt(o, beats[k] + (b - a) / 2, 1); lo[k] = peakAt(ol, beats[k], 1);
+    }
+    const E90 = pct(E, .9), on40 = pct(on, .4), onh60 = pct(onh, .6), onh75 = pct(onh, .75), lo60 = pct(lo, .6), lo75 = pct(lo, .75);
+    for (let k = 0; k < nb; k++) { let s = 0, c2 = 0; for (let j = k; j < k + 8 && j < nb; j++) { s += E[j]; c2++; } S[k] = s / c2 - E90; }
+    { /* uzayan sesler */
+      const M = new Float32Array(nb), Fl = new Float32Array(nb);
+      for (let k = 0; k + 1 < nb; k++) {
+        const a = beats[k], b = beats[k + 1]; let fl = 0, lv = 0, c2 = 0;
+        for (let i = a + 1; i <= b && i < n; i++) { fl += Math.abs(db(MI(i)) - db(MI(i - 1))); lv += db(MI(i)); c2++; }
+        M[k] = c2 ? lv / c2 : -90; Fl[k] = c2 ? fl / c2 : 9;
+      }
+      M[nb - 1] = -90; Fl[nb - 1] = 9;
+      for (let k = 0; k + 1 < nb; k++) {
+        const w = []; for (let j = k - 8; j <= k + 8; j++) if (j >= 0 && j < nb - 1) w.push(M[j]);
+        w.sort((x, y) => x - y);
+        if (Fl[k] < 1.2 && M[k] > w[w.length >> 1] + 3) hold[k] = 1;
+      }
+    }
+    const out = [];
+    let runLane = -1, runN = 0;
+    const emit = (t, lane, len, kind) => {
+      const l = out[out.length - 1];
+      if (l) {
+        const gap0 = t - l.t, gapE = t - (l.t + l.len);
+        if (gap0 < P * .45 || gapE <= P * .2) return;
+        if ((lane === 0 || lane === 2) && l.lane === lane && kind === GMK.HIT && (l.kind === GMK.HIT || l.kind === GMK.HOLD) && gapE <= P * 1.01 && t - l.t <= P * 4) {
+          l.len = t - l.t; if (l.kind === GMK.HIT) l.kind = GMK.HOLD; return;
+        }
+      }
+      out.push({ t, len: Math.min(60000, len), lane, kind });
+    };
+    const dur = n * hopMs;
+    let lastDir = 0, lastTilt = 0;
+    const SCR = (t, d) => { emit(t, d, 0, GMK.HIT); if (d === runLane) runN++; else { runLane = d; runN = 1; } lastDir = d === 2 ? 1 : 0; };
+    for (let k = 0; k < nb; k++) {
+      const t = Math.floor(beats[k] * hopMs);
+      if (t < 60 || t + 300 > dur) continue;
+      const rel = E[k] - E90;
+      if (rel < -14 && !(k + 8 < nb && S[k + 8] - S[k] > 5 && rel > -20 && on[k] >= on40)) continue;
+      const down = ((k - ph) % 4 + 4) % 4 === 0;
+      const prev8 = k >= 8 ? S[k - 8] : S[0];
+      const drop = down && k >= 8 && S[k] - prev8 > 5 && S[k] > -4;
+      const bld = !drop && k + 8 < nb && S[k + 8] - S[k] > 5 && S[k + 8] > -4;
+      let dir = tilt[k] > lastTilt + 1.5 ? 2 : tilt[k] < lastTilt - 1.5 ? 0 : (lastDir ? 0 : 2);
+      if (dir === runLane && runN >= 3) dir = 2 - dir;
+      if (drop) {
+        info.ndrops++;
+        emit(t, diff === 0 ? 2 : 1, 0, GMK.DROP);
+        if (diff === 2) emit(t + Math.floor(P / 2), 4, 0, GMK.CUE);
+      } else if (diff === 2 && down && k >= 8 && prev8 - S[k] > 5 && prev8 > -5) {
+        emit(t, 3, 0, GMK.CUE);
+      } else if (bld && diff > 0) {
+        SCR(t, 0); SCR(t + Math.floor(P / 2), 2);
+      } else if (hold[k] && k + 2 < nb && hold[k + 1] && rel > -8) {
+        let m = 2; while (m < 4 && k + m < nb && hold[k + m]) m++;
+        emit(t, dir, Math.floor((beats[k + m] - beats[k]) * hopMs), GMK.HOLD); info.nholds++;
+        runLane = dir; runN = 1; lastDir = dir === 2 ? 1 : 0;
+        k += m - 1; lastTilt = tilt[k];
+        continue;
+      } else {
+        const bas = diff > 0 && ((down && lo[k] >= lo60) || (rel > -4 && lo[k] >= lo75 && ((k - ph) % 4 + 4) % 4 === 2));
+        if (bas) emit(t, 1, 0, GMK.HIT);
+        else if (on[k] >= on40 || rel > -3) SCR(t, dir);
+        if (diff > 0 && rel > -4 && onh[k] >= (diff === 2 ? onh60 : onh75)) SCR(t + Math.floor(P / 2), 2 - dir);
+      }
+      lastTilt = tilt[k];
+    }
+    return { notes: out, info };
+  }
+  return { analyze, build };
+})();
+
+/* haritanın kaynağı: önizlemede seçilen dosya, uygulamada cihaza gönderilmiş şarkının telefondaki kopyası */
+const mapSrc = tr => tr && (tr.url || (tr.v ? 'https://dap.local/mp3/' + tr.v : null));
+function mapCacheGet(v) {   /* uygulamada harita telefonda saklanır, bir kez çıkarılır */
+  try {
+    const s = window.Android && Android.mapLoad ? Android.mapLoad(v) : '';
+    if (!s) return null;
+    const o = JSON.parse(s), b = atob(o.fx), u = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    return o.n > 0 && o.n * 3 === u.length ? { fx: u, n: o.n, hop: o.hop } : null;
+  } catch (e) { return null; }
+}
+function mapCachePut(v, F) {
+  try {
+    let b = ''; for (let i = 0; i < F.fx.length; i += 8192) b += String.fromCharCode.apply(null, F.fx.subarray(i, i + 8192));
+    if (window.Android && Android.mapSave) Android.mapSave(v, JSON.stringify({ n: F.n, hop: F.hop, fx: btoa(b) }));
+  } catch (e) {}
+}
+/* şarkının haritası: bir kez çözümlenir */
+async function locMap(tr) {
+  if (tr.mapSt) return;
+  tr.mapSt = 'run'; tr.prog = 0;
+  try {
+    const c = tr.v ? mapCacheGet(tr.v) : null;
+    if (c) { tr.fx = c; tr.mapSt = 'ok'; return; }
+    const ab = tr.file ? await tr.file.arrayBuffer() : await (await fetch(mapSrc(tr))).arrayBuffer();
+    tr.prog = .05;
+    /* 22 kHz'e indirerek çöz: bellek yarıya iner, çözümleme için yeterli */
+    const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 2, 22050);
+    const buf = await ac.decodeAudioData(ab);
+    tr.prog = .15;
+    tr.fx = await GMAP.analyze(buf, p => tr.prog = .15 + p * .85);
+    tr.mapSt = 'ok';
+    if (tr.v) mapCachePut(tr.v, tr.fx);
+  } catch (e) { tr.mapSt = 'fail'; }
+}
+const mapLat = () => 0;   /* telefonun oynatıcısı konumu duyulan sese göre verir */
+
 /* ---- Plak (DJ Sona) şarkı seçimi: girince çalan şarkı durur, seçilen şarkıyla oyun başlar, çıkınca eski şarkı kaldığı yerden devam eder ---- */
 let DJS = null;
 function duck() { if (typeof LIVE !== 'undefined' && LIVE.on) Bridge('duck'); }   /* müziği bir anlık kıs (telefonda) */
@@ -3382,6 +3643,7 @@ function prefSave() { try { const d = prefData(); if (d !== prefLast) { localSto
   } catch (e) {}
   prefLast = (() => { try { return prefData(); } catch (e) { return ''; } })();
 })();
+Bridge('offline', S.offline === 'Açık' ? 1 : 0);   /* telefon hangi listeleri göndereceğini bilsin */
 setInterval(prefSave, 1500);
 addEventListener('pagehide', prefSave);
 document.addEventListener('visibilitychange', () => { if (document.hidden) prefSave(); });
