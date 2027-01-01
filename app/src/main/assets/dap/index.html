@@ -1758,6 +1758,40 @@ function TrackList(title, tracks, pi) {
 }
 
 /* --------- Çalıyor --------- */
+/* çalan şarkının kapağı dönen bir resimli plak: çalarken 33 devirle döner, durunca pikap gibi yavaşlar.
+   şarkı değişince hızlanır, en hızlı anında yeni kapağa dönüşür, sonra yavaşlar */
+const DISC_SWAP = 900;   /* geçiş süresi (ms) */
+function discDraw(s, tr, cx, cy, t) {
+  const dt = Math.min(.05, fdt / 1000);
+  if (s.dShown === undefined) { s.dShown = tr; s.dAng = 0; s.dVel = 0; s.dChSeen = P.chAt; s.dChT = -1e9; }
+  if (P.chAt !== s.dChSeen) { s.dChSeen = P.chAt; s.dChT = now; }
+  const k = (now - s.dChT) / DISC_SWAP;
+  if (k >= .42 || k < 0 || k > 1) s.dShown = tr;   /* en hızlı anında yeni kapak */
+  const base = P.playing ? 3.5 : 0;   /* 33 devir ≈ 3,5 rad/sn */
+  s.dVel += (base - s.dVel) * Math.min(1, dt * (P.playing ? 2.5 : 1.1));
+  const boost = k >= 0 && k <= 1 ? 40 * Math.pow(Math.sin(Math.PI * k), 2) : 0;
+  const w = s.dVel + boost;
+  s.dAng = (s.dAng + w * dt) % (Math.PI * 2);
+  const x = s.dShown, R = 54, r = 50;
+  /* plak kılıfı (tema rengi) */
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-.17 + Math.sin(t * .0015) * .01); ctx.fillStyle = theme.acc; ctx.fillRect(-51, -51, 102, 102); ctx.restore();
+  gCirc(cx, cy, R, [12, 12, 14], 1);
+  const pic = (ang, al) => {
+    ctx.save(); ctx.globalAlpha = al; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip();
+    ctx.translate(cx, cy); ctx.rotate(ang); ctx.drawImage(coverOf(x, 100), -r, -r, r * 2, r * 2); ctx.restore();
+  };
+  pic(s.dAng, 1);
+  if (w > 12) { const bl = Math.min(.5, (w - 12) / 40); pic(s.dAng - .12, bl); pic(s.dAng - .24, bl * .6); }   /* hızlıyken bulanık */
+  /* oluklar ve ışık yansıması (dönmez) */
+  [44, 37, 30].forEach(rr => gRing(cx, cy, rr, 1, [0, 0, 0], .28));
+  gRing(cx, cy, r, 1.5, [0, 0, 0], .5);
+  gArc(cx, cy, 40, -2.6, -1.9, 9, [255, 255, 255], .10);
+  gArc(cx, cy, 40, .55, 1.25, 9, [255, 255, 255], .07);
+  /* etiket ve delik */
+  gCirc(cx, cy, 10, cssRgb(theme.acc), 1);
+  gCirc(cx + Math.cos(s.dAng) * 6, cy + Math.sin(s.dAng) * 6, 1.3, [255, 255, 255], .7);   /* dönüşü belli eden nokta */
+  gCirc(cx, cy, 3, [8, 8, 10], 1);
+}
 function NowPlaying() {
   const s = { isNP: true };
   s.input = k => {
@@ -1769,14 +1803,7 @@ function NowPlaying() {
     const tr = cur(), [npI, npN] = npPos();
     const ce = eBack(e / 450), ch = eOut((now - (P.chAt || -9999)) / 420);
     T('ÇALIYOR', 46, 236, { f: FA, size: 40, rot: -Math.PI / 2, c: acc2(.14) });
-    ctx.save();
-    ctx.translate(76 - (1 - ce) * 160, 100);
-    ctx.save(); ctx.rotate(-.17 + Math.sin(t * .0015) * .01); ctx.fillStyle = theme.acc; ctx.fillRect(-55, -55, 110, 110); ctx.restore();
-    ctx.rotate(-.07);
-    ctx.scale(Math.max(.02, ch), 1);
-    ctx.fillStyle = '#fff'; ctx.fillRect(-53, -53, 106, 106);
-    ctx.drawImage(coverOf(tr, 100), -50, -50, 100, 100);
-    ctx.restore();
+    discDraw(s, tr, 76 - (1 - ce) * 160, 100, t);
 
     const be = eBack((e - 80) / 420) * ch;
     const bx = 136 + (1 - be) * 220;
