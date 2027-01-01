@@ -31,6 +31,7 @@ import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.sen0413.ultimatewidget.dap.DapOffline
+import com.sen0413.ultimatewidget.data.ArtLoader
 import com.sen0413.ultimatewidget.data.LocalTrack
 import com.sen0413.ultimatewidget.data.Playlist
 import com.sen0413.ultimatewidget.data.RepeatMode
@@ -78,6 +79,12 @@ class DeviceActivity : Activity() {
     private var lastState: HubState? = null
     private var coverKey: Any? = null
     private var coverSent = false
+
+    /** A new song whose cover is still loading is held back briefly, so it arrives with its picture. */
+    private var sentTrackKey: String? = null
+    private var artWaitKey: String? = null
+    private var artWaitSince = 0L
+    private var prefetchedFor: String? = null
 
     /** The record game ("Plak"): what was playing when its song picker opened, to resume on exit. */
     private class Resume(
@@ -476,6 +483,20 @@ class DeviceActivity : Activity() {
         val source = state.current
         val track = source.track
 
+        val trackKey = track?.let { "${it.title}|${it.artist}|${it.mediaId ?: it.mediaUri ?: ""}" }
+        if (track != null && state.active == SourceKind.LOCAL) prefetchNeighbours(track.mediaUri)
+        if (track != null && trackKey != sentTrackKey && track.art == null && track.coverRes == 0 && state.active == SourceKind.LOCAL) {
+            val nowMs = SystemClock.elapsedRealtime()
+            if (artWaitKey != trackKey) {
+                artWaitKey = trackKey
+                artWaitSince = nowMs
+                web.postDelayed({ if (artWaitKey == trackKey) { artWaitKey = null; lastState?.let { sendState(it) } } }, ART_WAIT_MS + 20)
+            }
+            if (nowMs - artWaitSince < ART_WAIT_MS) return
+        }
+        artWaitKey = null
+        sentTrackKey = trackKey
+
         // The cover goes first, so the new song arrives with its picture.
         val key: Any? = track?.art ?: track?.coverRes?.takeIf { it != 0 }
         if (!coverSent || key != coverKey) {
@@ -503,6 +524,19 @@ class DeviceActivity : Activity() {
         o.put("repeat", when (state.repeat) { RepeatMode.OFF -> 0; RepeatMode.ALL -> 1; RepeatMode.ONE -> 2 })
         batteryPercent()?.let { o.put("batt", it) }
         call("DAPB.state", o.toString())
+    }
+
+    /** Offline mode: loads the covers of the songs around the playing one, so skipping shows them at once. */
+    private fun prefetchNeighbours(uri: String?) {
+        if (!offline || uri == null || !uri.startsWith("file:") || prefetchedFor == uri) return
+        prefetchedFor = uri
+        val list = sentOffline.firstOrNull { l -> l.songs.any { it.track.uri == uri } }?.songs?.map { it.track } ?: sentOfflineLib
+        val i = list.indexOfFirst { it.uri == uri }
+        if (i < 0) return
+        val around = listOf(i + 1, i - 1, i + 2).mapNotNull { list.getOrNull(it) }
+        HubController.scope.launch {
+            for (t in around) if (ArtLoader.cached(t.uri) == null) ArtLoader.load(applicationContext, t.uri, "${t.title}|${t.artist}")
+        }
     }
 
     private fun sendBars(bars: FloatArray) {
@@ -642,5 +676,6 @@ class DeviceActivity : Activity() {
         private const val PREFS = "dap_view"
         private const val KEY_OFFLINE = "offline"
         private const val SONG_HOST = "dap.local"
+        private const val ART_WAIT_MS = 400L
     }
 }

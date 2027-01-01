@@ -998,6 +998,13 @@ const DAPB = {
     const k = PLS.findIndex(p => p.n === LIVE.pl); if (k >= 0) P.pl = k;
   },
   state(o) {
+    /* yeni şarkının kapağı hâlâ açılıyorsa şarkıyı kapakla birlikte göster (geçişte yer tutucu görünmesin); en çok 300 ms */
+    if (o.has && o.key !== LIVE.key && LIVE.cload) {
+      LIVE.pend = o; clearTimeout(LIVE.pendT);
+      LIVE.pendT = setTimeout(() => { const x = LIVE.pend; LIVE.pend = null; LIVE.cload = null; if (x) DAPB.state(x); }, 300);
+      return;
+    }
+    LIVE.pend = null;
     LIVE.on = true;
     if (o.vol != null && !(scr && scr.isNP && now - (LIVE.volAt || -1e9) < 1500)) P.vol = o.vol;
     if (o.batt != null) LIVE.batt = o.batt;
@@ -1020,8 +1027,17 @@ const DAPB = {
     const k = PLS.findIndex(p => p.n === LIVE.pl); if (k >= 0) P.pl = k;
   },
   cover(url) {
-    if (!url) { LIVE.img = null; if (LIVE.tr) LIVE.tr.img = null; return; }
-    const im = new Image(); im.src = url; LIVE.img = im; if (LIVE.tr) LIVE.tr.img = im;
+    if (!url) { LIVE.cload = null; LIVE.img = null; if (LIVE.tr) LIVE.tr.img = null; return; }
+    /* resim açılınca kullanılır: yarım açılmış resim yerine yer tutucu çizilmesin */
+    const im = new Image(); LIVE.cload = im;
+    im.onload = im.onerror = () => {
+      if (LIVE.cload !== im) return;
+      LIVE.cload = null; LIVE.img = im;
+      const x = LIVE.pend;
+      if (x) { LIVE.pend = null; clearTimeout(LIVE.pendT); DAPB.state(x); }
+      else if (LIVE.tr) LIVE.tr.img = im;
+    };
+    im.src = url;
   },
   bars(a) {
     const m = a.length; if (!m) return;
